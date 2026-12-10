@@ -1,6 +1,9 @@
 {
-  "name": "Model Hub & Reverse-Proxy-Import",
-  "description": "Überarbeitete DSH-Modelleinstellungen mit kuratierten Anbietern, kompakter Modellliste, automatischer Thinking-/Multimodal-Konfiguration und 11 Magpie-Reverse-Proxys.",
+  "meta": {
+    "title": "Model Hub",
+    "description": "Überarbeitete DeepSeek-Harness-Modelleinstellungen mit kuratierten Anbietern, kompakter durchsuchbarer Modellliste, automatischer Thinking-/Multimodal-Konfiguration und 11 integrierten Magpie-Reverse-Proxys",
+    "detail": "docs/DETAIL.md"
+  },
   "settings": {
     "nav": "Modelle",
     "title": "Modelle & Anbieter",

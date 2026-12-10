@@ -1,6 +1,9 @@
 {
-  "name": "模型中心与反代导入",
-  "description": "重构 DSH 模型设置页，内置精选常用供应商、紧凑可搜索模型列表、一键思考强度与多模态自动配置，以及 11 个 Magpie 同款本地反代接入。",
+  "meta": {
+    "title": "模型中心",
+    "description": "重构 DeepSeek Harness 模型设置页，精选常用官方供应商、紧凑可搜索模型列表、一键思考强度与多模态自动配置，并内置 11 路 Magpie 同款本地反代接入",
+    "detail": "docs/DETAIL.zh.md"
+  },
   "settings": {
     "nav": "模型",
     "title": "模型与供应商",

@@ -1,6 +1,9 @@
 {
-  "name": "Centro de Modelos y Proxys Inversos",
-  "description": "Página de configuración de modelos DSH rediseñada con proveedores seleccionados, lista compacta, autoconfiguración de razonamiento/multimodalidad y 11 proxys de Magpie.",
+  "meta": {
+    "title": "Centro de Modelos",
+    "description": "Página de modelos de DeepSeek Harness rediseñada con proveedores esenciales, lista compacta buscable, autoconfiguración de razonamiento/multimodalidad y 11 proxys inversos locales de Magpie",
+    "detail": "docs/DETAIL.md"
+  },
   "settings": {
     "nav": "Modelos",
     "title": "Modelos y Proveedores",

@@ -1,6 +1,9 @@
 {
-  "name": "Hub Modèles & Import Reverse-Proxy",
-  "description": "Page de paramètres modèles DSH repensée : fournisseurs essentiels, liste compacte, configuration automatique réflexion/multimodalité et 11 proxys Magpie intégrés.",
+  "meta": {
+    "title": "Model Hub",
+    "description": "Page de paramètres modèles DeepSeek Harness repensée : fournisseurs essentiels, liste compacte filtrable, auto-configuration réflexion/multimodalité et 11 proxys locaux Magpie intégrés",
+    "detail": "docs/DETAIL.md"
+  },
   "settings": {
     "nav": "Modèles",
     "title": "Modèles et fournisseurs",

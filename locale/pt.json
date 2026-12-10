@@ -1,6 +1,9 @@
 {
-  "name": "Hub de Modelos e Importação Proxy",
-  "description": "Página de modelos do DSH redesenhada com provedores selecionados, lista compacta, configuração automática de raciocínio/visão e 11 proxys reversos do Magpie.",
+  "meta": {
+    "title": "Model Hub",
+    "description": "Página de modelos do DeepSeek Harness redesenhada com provedores selecionados, lista compacta pesquisável, autoconfiguração de raciocínio/visão e 11 proxys reversos locais do Magpie",
+    "detail": "docs/DETAIL.md"
+  },
   "settings": {
     "nav": "Modelos",
     "title": "Modelos e Provedores",

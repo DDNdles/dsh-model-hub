@@ -1,6 +1,9 @@
 {
-  "name": "Model Hub & Reverse-Proxy Import",
-  "description": "Redesigned DSH Models settings page with curated providers, compact searchable model rows, one-click thinking/multimodal auto-config, and 11 Magpie reverse-proxy adapters.",
+  "meta": {
+    "title": "Model Hub",
+    "description": "Redesigned DeepSeek Harness Models settings with curated official providers, compact searchable model rows, one-click thinking/multimodal auto-config, and 11 built-in Magpie local reverse proxies",
+    "detail": "docs/DETAIL.md"
+  },
   "settings": {
     "nav": "Models",
     "title": "Models & Providers",
