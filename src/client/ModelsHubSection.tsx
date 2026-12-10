@@ -48,9 +48,14 @@ interface DirectoryRow {
   readonly configured: boolean;
   readonly removable: boolean;
   readonly profile: Record<string, any>;
+  readonly userProfile?: Record<string, any>;
   readonly apiKeyEnv?: string;
   readonly keyConfigured: boolean;
+  readonly catalogModels?: readonly ModelDraft[];
 }
+
+const VALID_CRED_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_DESCRIBE_REFS = 64;
 
 interface DiscoveredCandidate {
   readonly id: string;
@@ -157,12 +162,15 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       return;
     }
     try {
-      const [registeredRes, directoryRes, settingsRes] = await Promise.all([
+      const [registeredRes, directoryRes, settingsRes, catalogRes] = await Promise.all([
         ctx.remote.llm?.listProviders ? ctx.remote.llm.listProviders() : Promise.resolve({ ok: true, value: [] }),
         ctx.remote.llm?.listConfigurableProviders
           ? ctx.remote.llm.listConfigurableProviders()
           : Promise.resolve({ ok: true, value: [] }),
         ctx.remote.settings?.describe ? ctx.remote.settings.describe() : Promise.resolve({ ok: false }),
+        ctx.remote.session?.modelCatalog
+          ? ctx.remote.session.modelCatalog().catch(() => ({ ok: false }))
+          : Promise.resolve({ ok: false }),
       ]);
 
       const registered: any[] = registeredRes?.ok ? registeredRes.value ?? [] : [];
@@ -170,16 +178,56 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       const settingsView = settingsRes?.ok ? settingsRes.value : undefined;
       setWritable(settingsView?.writable !== false);
 
+      // DSH SettingsController.describe() returns namespaces keyed by `ns` with layered `value`, `base`, `user`
       const namespaces = new Map<string, any>();
       for (const ns of settingsView?.namespaces ?? []) {
-        namespaces.set(ns.namespace, ns);
+        const key = typeof ns?.ns === 'string' && ns.ns ? ns.ns : typeof ns?.namespace === 'string' ? ns.namespace : '';
+        if (key) namespaces.set(key, ns);
       }
       const piAiNs = namespaces.get('llm-pi-ai');
       setPiAiRevision(typeof piAiNs?.revision === 'number' ? piAiNs.revision : undefined);
 
+      // Map active catalog models per provider group (used for deepseek-account and inherited defaults)
+      const catalogGroups: any[] = catalogRes?.ok && Array.isArray(catalogRes.value?.groups) ? catalogRes.value.groups : [];
+      const hasCatalog = catalogRes?.ok === true && Array.isArray(catalogRes.value?.groups);
+      const catalogModelsByProvider = new Map<string, ModelDraft[]>();
+      for (const group of catalogGroups) {
+        if (typeof group?.id !== 'string' || !Array.isArray(group?.models)) continue;
+        const list: ModelDraft[] = group.models
+          .filter((m: any) => m && typeof m.id === 'string')
+          .map((m: any) => ({
+            id: String(m.id),
+            ...(typeof m.name === 'string' && m.name ? { name: m.name } : {}),
+            ...(typeof m.contextWindow === 'number' ? { contextWindow: m.contextWindow } : {}),
+            ...(typeof m.maxTokens === 'number' ? { maxTokens: m.maxTokens } : {}),
+            ...(Array.isArray(m.inputModalities)
+              ? { input: m.inputModalities.filter((x: unknown): x is 'text' | 'image' => x === 'text' || x === 'image') }
+              : {}),
+          }));
+        catalogModelsByProvider.set(group.id, list);
+      }
+
       const activeSet = new Set(registered.map((p: any) => p.id));
       const declaredSet = new Set(directory.map((d: any) => d.provider));
       const combinedEntries: any[] = [...directory];
+
+      // Ensure any provider present under llm-pi-ai.providers (e.g. magpie, custom routes) is never omitted
+      const piAiProvidersSources = [piAiNs?.value?.providers, piAiNs?.resolved?.providers, piAiNs?.user?.providers];
+      for (const source of piAiProvidersSources) {
+        if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+        for (const [providerId, rawProfile] of Object.entries(source as Record<string, any>)) {
+          if (!providerId || declaredSet.has(providerId)) continue;
+          declaredSet.add(providerId);
+          combinedEntries.push({
+            provider: providerId,
+            displayName: (rawProfile && typeof rawProfile.displayName === 'string' && rawProfile.displayName) || providerId,
+            settingsNs: 'llm-pi-ai',
+            settingsPath: ['providers', providerId],
+            declared: true,
+          });
+        }
+      }
+
       for (const p of registered) {
         if (!declaredSet.has(p.id)) {
           combinedEntries.push({
@@ -191,59 +239,116 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         }
       }
 
-      // Collect credential refs to describe in one batch
+      // Collect credential refs to describe in batches of 64 (DSH MAX_DESCRIBE_REFS)
       const keyRefs = new Set<string>();
-      const rawProfiles = new Map<string, { resolved: any; user: any; apiKeyEnv?: string }>();
+      const rawProfiles = new Map<
+        string,
+        {
+          ns: any;
+          resolved: any;
+          user: any;
+          base: any;
+          apiKeyEnv?: string;
+        }
+      >();
 
       for (const entry of combinedEntries) {
-        const ns = namespaces.get(entry.settingsNs);
-        const resolved = ns ? getNestedValue(ns.resolved, entry.settingsPath ?? []) : undefined;
-        const user = ns ? getNestedValue(ns.user, entry.settingsPath ?? []) : undefined;
-        const profile = (resolved && typeof resolved === 'object' ? resolved : user && typeof user === 'object' ? user : {}) as Record<string, any>;
-        const apiKeyEnv = typeof profile.apiKeyEnv === 'string' && profile.apiKeyEnv ? profile.apiKeyEnv : undefined;
-        rawProfiles.set(entry.provider, { resolved, user, apiKeyEnv });
-        if (apiKeyEnv) keyRefs.add(apiKeyEnv);
-        keyRefs.add(deriveKeyRef(entry.provider));
-      }
+        const ns = entry.settingsNs ? namespaces.get(entry.settingsNs) : undefined;
+        const pathSegs: readonly string[] = Array.isArray(entry.settingsPath) ? entry.settingsPath : [];
+        const nsValue = ns?.value ?? ns?.resolved;
+        const resolved = ns ? (pathSegs.length > 0 ? getNestedValue(nsValue, pathSegs) : nsValue) : undefined;
+        const user = ns ? (pathSegs.length > 0 ? getNestedValue(ns?.user, pathSegs) : ns?.user) : undefined;
+        const base = ns ? (pathSegs.length > 0 ? getNestedValue(ns?.base, pathSegs) : ns?.base) : undefined;
+        const profile = (resolved && typeof resolved === 'object'
+          ? resolved
+          : user && typeof user === 'object'
+            ? user
+            : {}) as Record<string, any>;
+        const apiKeyEnv =
+          entry.provider === 'deepseek-account'
+            ? undefined
+            : typeof profile.apiKeyEnv === 'string' && profile.apiKeyEnv
+              ? profile.apiKeyEnv
+              : undefined;
+        rawProfiles.set(entry.provider, { ns, resolved, user, base, apiKeyEnv });
 
-      const credMap = new Map<string, { configured: boolean; writable: boolean }>();
-      if (keyRefs.size > 0 && ctx.remote.credentials?.describe) {
-        const credRes = await ctx.remote.credentials.describe([...keyRefs]);
-        if (credRes?.ok && Array.isArray(credRes.value)) {
-          for (const item of credRes.value) {
-            if (item?.ref) credMap.set(item.ref, { configured: item.configured === true, writable: item.writable === true });
+        if (entry.provider !== 'deepseek-account') {
+          if (apiKeyEnv && VALID_CRED_REF_RE.test(apiKeyEnv)) keyRefs.add(apiKeyEnv);
+          const derived = deriveKeyRef(entry.provider);
+          if (VALID_CRED_REF_RE.test(derived)) keyRefs.add(derived);
+          if (Array.isArray(entry.nativeAuth?.env)) {
+            for (const envRef of entry.nativeAuth.env) {
+              if (typeof envRef === 'string' && VALID_CRED_REF_RE.test(envRef)) keyRefs.add(envRef);
+            }
           }
         }
       }
 
-      const builtRows: DirectoryRow[] = combinedEntries.map((entry) => {
+      const credMap = new Map<string, { configured: boolean; writable: boolean }>();
+      const allRefs = [...keyRefs];
+      if (allRefs.length > 0 && ctx.remote.credentials?.describe) {
+        for (let i = 0; i < allRefs.length; i += MAX_DESCRIBE_REFS) {
+          const chunk = allRefs.slice(i, i + MAX_DESCRIBE_REFS);
+          const credRes = await ctx.remote.credentials.describe(chunk);
+          if (!credRes?.ok || !credRes.value) continue;
+          if (Array.isArray(credRes.value)) {
+            for (const item of credRes.value) {
+              if (item?.ref) {
+                credMap.set(item.ref, { configured: item.configured === true, writable: item.writable === true });
+              }
+            }
+          } else if (typeof credRes.value === 'object') {
+            for (const [ref, item] of Object.entries(credRes.value as Record<string, any>)) {
+              if (item && typeof item === 'object') {
+                credMap.set(ref, { configured: item.configured === true, writable: item.writable === true });
+              }
+            }
+          }
+        }
+      }
+
+      const builtRows: DirectoryRow[] = [];
+      for (const entry of combinedEntries) {
         const info = rawProfiles.get(entry.provider);
+        const pathSegs: readonly string[] = Array.isArray(entry.settingsPath) ? entry.settingsPath : [];
         const profile = (info?.resolved && typeof info.resolved === 'object'
           ? info.resolved
           : info?.user && typeof info.user === 'object'
             ? info.user
             : {}) as Record<string, any>;
+        const userProfile =
+          info?.user && typeof info.user === 'object' && !Array.isArray(info.user)
+            ? (info.user as Record<string, any>)
+            : undefined;
         const isAccount = entry.provider === 'deepseek-account';
+        const catalogModels = catalogModelsByProvider.get(entry.provider);
+
+        if (isAccount && hasCatalog && (!catalogModels || catalogModels.length === 0)) {
+          // Match native DSH: hide deepseek-account when the user has no active account models
+          continue;
+        }
+
+        const hasResolved = info?.resolved !== undefined && info?.resolved !== null;
+        const hasUser = info?.user !== undefined && info?.user !== null;
+        const hasBase = info?.base !== undefined && info?.base !== null;
+
         const configured = isAccount
-          ? activeSet.has(entry.provider)
-          : Boolean(
-              (info?.resolved && typeof info.resolved === 'object' && Object.keys(info.resolved).length > 0) ||
-                (info?.user && typeof info.user === 'object' && Object.keys(info.user).length > 0),
-            );
-        const removable = Boolean(
-          entry.settingsPath?.length > 0 &&
-            info?.user &&
-            typeof info.user === 'object' &&
-            Object.keys(info.user).length > 0,
-        );
+          ? hasCatalog
+            ? Boolean(catalogModels && catalogModels.length > 0)
+            : activeSet.has(entry.provider)
+          : info?.ns !== undefined
+            ? pathSegs.length === 0 || hasResolved || hasUser
+            : activeSet.has(entry.provider);
+
+        const removable = Boolean(info?.ns !== undefined && pathSegs.length > 0 && hasUser && !hasBase);
         const apiKeyEnv = info?.apiKeyEnv;
         const cred = apiKeyEnv ? credMap.get(apiKeyEnv) : credMap.get(deriveKeyRef(entry.provider));
 
-        return {
+        builtRows.push({
           provider: entry.provider,
           displayName: profile.displayName || entry.displayName || entry.provider,
           settingsNs: entry.settingsNs ?? '',
-          settingsPath: entry.settingsPath ?? [],
+          settingsPath: pathSegs,
           active: activeSet.has(entry.provider),
           declared: entry.declared,
           defaultBaseURL: entry.defaultBaseURL,
@@ -251,10 +356,12 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
           configured,
           removable,
           profile,
+          ...(userProfile ? { userProfile } : {}),
           apiKeyEnv,
           keyConfigured: Boolean(cred?.configured),
-        };
-      });
+          ...(catalogModels ? { catalogModels } : {}),
+        });
+      }
 
       builtRows.sort((a, b) => {
         const rank = (p: string) =>
@@ -325,23 +432,50 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         }
       }
 
-      const nextProfile: Record<string, unknown> = {
-        ...row.profile,
-        displayName: draftDisplayName.trim() || row.displayName,
-        ...(draftBaseURL.trim() ? { baseURL: draftBaseURL.trim() } : {}),
-        ...(keyEnv ? { apiKeyEnv: keyEnv } : {}),
-        ...(row.declared || row.profile.api ? { api: draftApi } : {}),
-        models: draftModels,
-      };
-      if (!draftBaseURL.trim()) delete nextProfile.baseURL;
+      const targetNs = row.settingsNs || 'llm-pi-ai';
+      let ops: Array<Record<string, unknown>>;
 
-      const writeRes = await ctx.remote.settings.mutate(
-        row.settingsNs || 'llm-pi-ai',
-        [{ op: 'set', path: [...(row.settingsPath.length ? row.settingsPath : ['providers', row.provider])], value: nextProfile }],
-        undefined,
-      );
-      if (!writeRes?.ok) {
-        throw new Error(writeRes?.error?.message || 'Failed to save provider settings.');
+      if (row.settingsPath.length === 0 && row.settingsNs) {
+        // Top-level namespace (e.g. llm-deepseek-api-key): mutate individual keys at root
+        ops = [];
+        const trimmedUrl = draftBaseURL.trim();
+        if (trimmedUrl) {
+          ops.push({ op: 'set', path: ['baseURL'], value: trimmedUrl });
+        } else if (row.userProfile && 'baseURL' in row.userProfile) {
+          ops.push({ op: 'unset', path: ['baseURL'] });
+        }
+        if (keyEnv && keyEnv !== row.profile.apiKeyEnv) {
+          ops.push({ op: 'set', path: ['apiKeyEnv'], value: keyEnv });
+        }
+        if (draftModels.length > 0) {
+          ops.push({ op: 'set', path: ['models'], value: draftModels });
+        } else if (row.userProfile && 'models' in row.userProfile) {
+          ops.push({ op: 'unset', path: ['models'] });
+        }
+      } else {
+        const nextProfile: Record<string, unknown> = {
+          ...row.profile,
+          displayName: draftDisplayName.trim() || row.displayName,
+          ...(draftBaseURL.trim() ? { baseURL: draftBaseURL.trim() } : {}),
+          ...(keyEnv ? { apiKeyEnv: keyEnv } : {}),
+          ...(row.declared || row.profile.api ? { api: draftApi } : {}),
+          models: draftModels,
+        };
+        if (!draftBaseURL.trim()) delete nextProfile.baseURL;
+        ops = [
+          {
+            op: 'set',
+            path: [...(row.settingsPath.length ? row.settingsPath : ['providers', row.provider])],
+            value: nextProfile,
+          },
+        ];
+      }
+
+      if (ops.length > 0) {
+        const writeRes = await ctx.remote.settings.mutate(targetNs, ops, undefined);
+        if (!writeRes?.ok) {
+          throw new Error(writeRes?.error?.message || 'Failed to save provider settings.');
+        }
       }
       setDraftApiKey('');
       showToast(t('messages.savedProvider').replace('{name}', draftDisplayName.trim() || row.displayName));
@@ -649,12 +783,15 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
             {configuredRows.map((row) => {
               const isOpen = expandedProvider === row.provider;
               const proxyId = findProxyIdByRoute(row.provider);
-              const modelsCount = Array.isArray(row.profile.models) ? row.profile.models.length : 0;
+              const explicitModelsCount = Array.isArray(row.profile.models) ? row.profile.models.length : 0;
+              const modelsCount = explicitModelsCount > 0 ? explicitModelsCount : (row.catalogModels?.length ?? 0);
               const isAccount = row.provider === 'deepseek-account';
+              const isReadOnlyProvider = isAccount || !row.settingsNs;
+              const isRootNs = row.settingsPath.length === 0 && Boolean(row.settingsNs);
 
               return (
                 <div key={row.provider} className="dmh-card">
-                  <div className="dmh-card-head" onClick={() => !isAccount && openProviderEditor(row)}>
+                  <div className="dmh-card-head" onClick={() => openProviderEditor(row)}>
                     <div className="dmh-card-head-left">
                       <span className={`dmh-dot ${row.active || row.keyConfigured ? 'dmh-dot--ok' : 'dmh-dot--warn'}`} />
                       {proxyId ? <ProxyLogo id={proxyId} size={18} /> : null}
@@ -671,11 +808,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                     </div>
 
                     <div className="dmh-card-actions" onClick={(e) => e.stopPropagation()}>
-                      {!isAccount ? (
-                        <Button variant="outline" size="sm" onClick={() => openProviderEditor(row)}>
-                          {isOpen ? t('actions.collapse') : t('actions.manage')}
-                        </Button>
-                      ) : null}
+                      <Button variant="outline" size="sm" onClick={() => openProviderEditor(row)}>
+                        {isOpen ? t('actions.collapse') : t('actions.manage')}
+                      </Button>
                       {row.removable && writable ? (
                         <Button
                           variant="ghost"
@@ -695,17 +830,48 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                     </div>
                   ) : null}
 
-                  {isOpen ? (
+                  {isOpen && isReadOnlyProvider ? (
+                    <div className="dmh-card-body">
+                      {row.catalogModels && row.catalogModels.length > 0 ? (
+                        <div className="dmh-models-scroll">
+                          {row.catalogModels.map((m) => (
+                            <div key={m.id} className="dmh-model-row">
+                              <div className="dmh-model-row-main">
+                                <div className="dmh-model-id-col">
+                                  <span className="dmh-model-name">{m.name || m.id}</span>
+                                  <span className="dmh-model-id">{m.id}</span>
+                                </div>
+                                <div className="dmh-model-chips">
+                                  {m.contextWindow ? (
+                                    <span className="dmh-badge">{formatTokenCapacity(m.contextWindow)}</span>
+                                  ) : null}
+                                  {m.input?.includes('image') ? (
+                                    <span className="dmh-badge dmh-badge--ok">{t('models.visionOn')}</span>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="dmh-muted" style={{ margin: 0 }}>{t('models.emptyHint')}</p>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {isOpen && !isReadOnlyProvider ? (
                     <div className="dmh-card-body">
                       <div className="dmh-form-grid">
-                        <label className="dmh-field">
-                          <span className="dmh-label">{t('form.displayName')}</span>
-                          <Input
-                            value={draftDisplayName}
-                            disabled={!writable}
-                            onChange={(e) => setDraftDisplayName(e.target.value)}
-                          />
-                        </label>
+                        {!isRootNs ? (
+                          <label className="dmh-field">
+                            <span className="dmh-label">{t('form.displayName')}</span>
+                            <Input
+                              value={draftDisplayName}
+                              disabled={!writable}
+                              onChange={(e) => setDraftDisplayName(e.target.value)}
+                            />
+                          </label>
+                        ) : null}
                         <label className="dmh-field">
                           <span className="dmh-label">{t('form.baseURL')}</span>
                           <Input
@@ -729,7 +895,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                             />
                           </label>
                         ) : null}
-                        {row.declared || row.profile.api ? (
+                        {!isRootNs && (row.declared || row.profile.api) ? (
                           <label className="dmh-field">
                             <span className="dmh-label">{t('form.protocol')}</span>
                             <select

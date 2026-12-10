@@ -31,6 +31,20 @@ export interface ProxyHubPanelProps {
 
 type AuthModalMode = 'session' | 'methods' | 'prompts';
 
+function isDesktopApp(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    ('dshDesktop' in window || window.location?.protocol === 'dsh-app:')
+  );
+}
+
+function createLaunchTicket(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '');
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 14)}`;
+}
+
 export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyHubPanelProps) {
   const [loading, setLoading] = useState(true);
   const [gateway, setGateway] = useState<GatewayStatus | undefined>();
@@ -166,14 +180,55 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     setPromptMethod(undefined);
     setCodeInput('');
     setAuthBusy(true);
+
+    // Determine whether this method opens an external web sign-in page (skip local app/PAT/API methods)
+    const methodMeta = provider.methods.find((m) => m.index === methodIndex);
+    const isNonBrowserOAuth =
+      Boolean(methodMeta?.label) &&
+      /(?:desktop'?s|app'?s|cli'?s|cursor-agent'?s)\s+sign-in|\bPAT\b/i.test(methodMeta!.label);
+    const expectsBrowser = (!methodMeta || methodMeta.type !== 'api') && !isNonBrowserOAuth;
+    const desktop = isDesktopApp();
+    const isLocalOrigin =
+      desktop ||
+      (typeof window !== 'undefined' &&
+        (window.location.hostname === '127.0.0.1' ||
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '[::1]'));
+    const canUseGatewayLaunch = Boolean(expectsBrowser && gateway?.running && gateway.baseUrl && isLocalOrigin);
+
+    let launchTicket: string | undefined;
+    let popup: Window | null = null;
+    let openBrowserOnHost = false;
+
+    // Synchronously trigger browser open inside the click gesture so neither Electron nor
+    // browser popup blockers suppress the window after the async RPC resolves.
+    if (canUseGatewayLaunch) {
+      launchTicket = createLaunchTicket();
+      window.open(`${gateway!.baseUrl}/auth/launch/${launchTicket}`, '_blank', 'noopener,noreferrer');
+    } else if (expectsBrowser && !desktop) {
+      popup = window.open('about:blank', '_blank');
+      if (popup) popup.opener = null;
+      else openBrowserOnHost = true;
+    } else if (expectsBrowser) {
+      openBrowserOnHost = true;
+    }
+
     try {
       const session = await rpc<ProxyAuthSessionView>(ctx, 'startAuth', {
         providerId: provider.meta.id,
         methodIndex,
-        openBrowser: true,
+        openBrowser: openBrowserOnHost,
+        ...(launchTicket ? { launchTicket } : {}),
         ...(inputs && Object.keys(inputs).length > 0 ? { inputs } : {}),
       });
       setAuthSession(session);
+      if (popup && !popup.closed) {
+        if (session.url) {
+          popup.location.replace(session.url);
+        } else {
+          popup.close();
+        }
+      }
       if (session.status === 'completed') {
         onToast(t('proxy.signInSuccess').replace('{name}', provider.meta.shortName));
         setAuthProvider(undefined);
@@ -181,6 +236,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         await loadProxies();
       }
     } catch (err) {
+      if (popup && !popup.closed) popup.close();
       const msg = err instanceof Error ? err.message : String(err);
       setAuthError(msg);
       onToast(msg, true);
@@ -224,11 +280,12 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     void handleStartMethod(provider, method.index);
   };
 
-  const handleReopenBrowser = async (url: string) => {
-    try {
-      await rpc(ctx, 'openUrl', { url });
-    } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
+  const handleReopenBrowser = (url: string) => {
+    // Synchronous window.open inside click handler hits Electron's setWindowOpenHandler
+    // (shell.openExternal) in DSH Desktop, and opens a new tab in Web mode.
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!opened && !isDesktopApp()) {
+      void rpc(ctx, 'openUrl', { url }).catch(() => undefined);
     }
   };
 

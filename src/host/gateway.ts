@@ -5,6 +5,26 @@ import type { NativeProxyRuntime } from './native-proxies.js';
 import type { OpenCodePluginRuntime } from './opencode-runtime.js';
 
 const PROXY_ID_SET = new Set<string>(PROXY_PROVIDER_IDS);
+const VALID_LAUNCH_TICKET_RE = /^[A-Za-z0-9_-]{16,80}$/;
+
+export interface LaunchTicketResult {
+  readonly url?: string;
+  readonly error?: string;
+}
+
+export type LaunchTicketResolver = (
+  ticket: string,
+  signal?: AbortSignal,
+) => Promise<LaunchTicketResult | undefined>;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 async function readRequestBody(req: http.IncomingMessage): Promise<Buffer | undefined> {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined;
@@ -23,6 +43,7 @@ export class LocalProxyGateway {
     private readonly opencodeRuntime: OpenCodePluginRuntime,
     private readonly nativeRuntime: NativeProxyRuntime,
     private readonly preferredPort = 3497,
+    private readonly resolveLaunchTicket?: LaunchTicketResolver,
   ) {}
 
   get port(): number {
@@ -92,6 +113,56 @@ export class LocalProxyGateway {
     if (url.pathname === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, plugin: 'dsh-model-hub', port: this.boundPort }));
+      return;
+    }
+
+    const launchMatch = /^\/auth\/launch\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+    if (launchMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+      const ticket = launchMatch[1]!;
+      if (!VALID_LAUNCH_TICKET_RE.test(ticket) || !this.resolveLaunchTicket) {
+        res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end('<!doctype html><html><body style="font-family:system-ui;padding:32px;text-align:center"><h3>登录链接已失效</h3><p>请返回 DeepSeek Harness 重新点击「网页登录」。</p></body></html>');
+        return;
+      }
+      if (req.method === 'HEAD') {
+        res.writeHead(204, { 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
+      const controller = new AbortController();
+      req.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+      });
+      const resolved = await this.resolveLaunchTicket(ticket, controller.signal).catch(() => undefined);
+      if (res.writableEnded) return;
+      if (resolved?.url) {
+        try {
+          const parsed = new URL(resolved.url);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            const target = parsed.toString();
+            const safeHref = escapeHtml(target);
+            res.writeHead(302, {
+              location: target,
+              'cache-control': 'no-store',
+              'content-type': 'text/html; charset=utf-8',
+            });
+            res.end(
+              `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${safeHref}"></head><body style="font-family:system-ui;padding:32px;text-align:center"><p>正在前往登录页… <a href="${safeHref}">点击继续</a></p></body></html>`,
+            );
+            return;
+          }
+        } catch {
+          // fall through to error response
+        }
+      }
+      const errText = escapeHtml(resolved?.error || '登录会话尚未就绪或已超时，请返回 DeepSeek Harness 重试。');
+      res.writeHead(resolved?.error ? 400 : 504, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(
+        `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui;padding:32px;text-align:center"><h3>无法跳转到登录页</h3><p>${errText}</p></body></html>`,
+      );
       return;
     }
 

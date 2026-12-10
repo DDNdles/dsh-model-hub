@@ -99,6 +99,7 @@ export class ModelHubRpcService extends TypertRemoteService {
           const methodIndex = typeof payload.methodIndex === 'number' ? payload.methodIndex : 0;
           const openBrowser = typeof payload.openBrowser === 'boolean' ? payload.openBrowser : true;
           const apiKey = typeof payload.apiKey === 'string' ? payload.apiKey : undefined;
+          const launchTicket = typeof payload.launchTicket === 'string' ? payload.launchTicket : undefined;
           const rawInputs = payload.inputs;
           const inputs =
             rawInputs && typeof rawInputs === 'object' && !Array.isArray(rawInputs)
@@ -108,7 +109,7 @@ export class ModelHubRpcService extends TypertRemoteService {
                     .map(([k, v]) => [k, String(v)]),
                 )
               : undefined;
-          return await this.service.startAuth(providerId, methodIndex, { openBrowser, apiKey, inputs });
+          return await this.service.startAuth(providerId, methodIndex, { openBrowser, apiKey, inputs, launchTicket });
         }
         case 'openUrl': {
           const url = typeof payload.url === 'string' ? payload.url : '';

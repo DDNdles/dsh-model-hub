@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import path from 'node:path';
 import {
   autoConfigureModelList,
   type BatchAutoConfigSummary,
@@ -18,7 +19,7 @@ import {
   type ProxyProviderStatus,
 } from '../core/types.js';
 import { extractAccountLabel, ModelHubAuthStore } from './auth-store.js';
-import { LocalProxyGateway } from './gateway.js';
+import { LocalProxyGateway, type LaunchTicketResult } from './gateway.js';
 import { NativeProxyRuntime } from './native-proxies.js';
 import { OpenCodePluginRuntime } from './opencode-runtime.js';
 
@@ -29,23 +30,31 @@ interface ActiveAuthSession {
   directApiKey?: boolean;
 }
 
+interface LaunchTicketEntry {
+  result?: LaunchTicketResult;
+  expiresAt: number;
+  waiters: Array<(res: LaunchTicketResult | undefined) => void>;
+}
+
+const VALID_LAUNCH_TICKET_RE = /^[A-Za-z0-9_-]{16,80}$/;
+const LAUNCH_TICKET_TTL_MS = 60_000;
+
 function openExternalUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     const safeUrl = parsed.toString();
     if (process.platform === 'win32') {
-      // Pass URL through environment variable so PowerShell Start-Process never trips on `&`, `%`, or quotes
-      spawn(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', 'Start-Process -FilePath $env:DMH_OPEN_URL'],
-        {
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-          env: { ...process.env, DMH_OPEN_URL: safeUrl },
-        },
-      ).unref();
+      // Use rundll32 url.dll,FileProtocolHandler via execFile (no shell interpolation of `&`,
+      // visible window activation so the browser comes to the foreground).
+      const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+      const rundll32 = path.join(systemRoot, 'System32', 'rundll32.exe');
+      const explorer = path.join(systemRoot, 'explorer.exe');
+      execFile(rundll32, ['url.dll,FileProtocolHandler', safeUrl], { windowsHide: false }, (err) => {
+        if (err) {
+          execFile(explorer, [safeUrl], { windowsHide: false }, () => {});
+        }
+      });
     } else if (process.platform === 'darwin') {
       spawn('open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
     } else {
@@ -66,6 +75,7 @@ export class ModelHubService {
 
   private readonly authSessions = new Map<string, ActiveAuthSession>();
   private readonly lastErrors = new Map<ProxyProviderId, string>();
+  private readonly launchTickets = new Map<string, LaunchTicketEntry>();
 
   constructor(
     private readonly ctx: any,
@@ -82,12 +92,72 @@ export class ModelHubService {
       this.opencodeRuntime,
       this.nativeRuntime,
       options.preferredPort ?? prefs.preferredPort,
+      (ticket, signal) => this.waitForLaunchTicket(ticket, signal),
     );
     if (!options.disableGateway) {
       void this.gateway.start().catch(() => {
         // Gateway errors are surfaced via getGatewayStatus()
       });
     }
+  }
+
+  private pruneExpiredLaunchTickets(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.launchTickets) {
+      if (entry.expiresAt <= now && entry.waiters.length === 0) {
+        this.launchTickets.delete(key);
+      }
+    }
+  }
+
+  resolveLaunchTicket(ticket: string | undefined, result: LaunchTicketResult): void {
+    if (!ticket || !VALID_LAUNCH_TICKET_RE.test(ticket)) return;
+    this.pruneExpiredLaunchTickets();
+    let entry = this.launchTickets.get(ticket);
+    if (!entry) {
+      entry = { expiresAt: Date.now() + LAUNCH_TICKET_TTL_MS, waiters: [] };
+      this.launchTickets.set(ticket, entry);
+    }
+    entry.result = result;
+    entry.expiresAt = Date.now() + LAUNCH_TICKET_TTL_MS;
+    const pending = entry.waiters.splice(0, entry.waiters.length);
+    for (const resolve of pending) resolve(result);
+  }
+
+  waitForLaunchTicket(
+    ticket: string,
+    signal?: AbortSignal,
+    timeoutMs = 15_000,
+  ): Promise<LaunchTicketResult | undefined> {
+    if (!VALID_LAUNCH_TICKET_RE.test(ticket)) return Promise.resolve(undefined);
+    this.pruneExpiredLaunchTickets();
+    let entry = this.launchTickets.get(ticket);
+    if (entry?.result) {
+      return Promise.resolve(entry.result);
+    }
+    if (!entry) {
+      entry = { expiresAt: Date.now() + Math.max(timeoutMs, LAUNCH_TICKET_TTL_MS), waiters: [] };
+      this.launchTickets.set(ticket, entry);
+    }
+    return new Promise<LaunchTicketResult | undefined>((resolve) => {
+      if (signal?.aborted) {
+        resolve(undefined);
+        return;
+      }
+      const targetEntry = entry!;
+      const finish = (res: LaunchTicketResult | undefined) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        const idx = targetEntry.waiters.indexOf(finish);
+        if (idx >= 0) targetEntry.waiters.splice(idx, 1);
+        resolve(res);
+      };
+      const onAbort = () => finish(undefined);
+      const timer = setTimeout(() => finish(undefined), timeoutMs);
+      timer.unref?.();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      targetEntry.waiters.push(finish);
+    });
   }
 
   async ensureGatewayStarted(): Promise<GatewayStatus> {
@@ -102,6 +172,12 @@ export class ModelHubService {
       session.cleanup?.();
     }
     this.authSessions.clear();
+    for (const entry of this.launchTickets.values()) {
+      for (const resolve of entry.waiters.splice(0, entry.waiters.length)) {
+        resolve({ error: 'Model Hub service stopped.' });
+      }
+    }
+    this.launchTickets.clear();
     await this.gateway.stop();
   }
 
@@ -130,11 +206,12 @@ export class ModelHubService {
       const settings = this.ctx?.settings;
       if (!settings) return {};
       const described = typeof settings.describe === 'function' ? settings.describe() : undefined;
-      const namespaces = described?.namespaces;
+      // Host ctx.settings.describe() returns an array of descriptors with `ns` + `value`
+      const namespaces = Array.isArray(described) ? described : described?.namespaces;
       const piAi = Array.isArray(namespaces)
-        ? namespaces.find((ns: any) => ns?.namespace === 'llm-pi-ai')
+        ? namespaces.find((ns: any) => ns?.ns === 'llm-pi-ai' || ns?.namespace === 'llm-pi-ai')
         : undefined;
-      const resolved = piAi?.resolved ?? piAi?.user;
+      const resolved = piAi?.value ?? piAi?.resolved ?? piAi?.user;
       if (resolved && typeof resolved === 'object' && resolved.providers && typeof resolved.providers === 'object') {
         return resolved.providers as Record<string, any>;
       }
@@ -242,45 +319,123 @@ export class ModelHubService {
   async startAuth(
     providerId: ProxyProviderId,
     methodIndex = 0,
-    options?: { openBrowser?: boolean; apiKey?: string; inputs?: Record<string, string> },
+    options?: { openBrowser?: boolean; apiKey?: string; inputs?: Record<string, string>; launchTicket?: string },
   ): Promise<ProxyAuthSessionView> {
     const meta = PROXY_PROVIDER_METADATA[providerId];
     this.lastErrors.delete(providerId);
+    const launchTicket = options?.launchTicket;
 
-    if (options?.apiKey && options.apiKey.trim().length > 0) {
-      this.saveApiKey(providerId, options.apiKey);
-      return {
-        sessionId: crypto.randomUUID(),
-        providerId,
-        methodIndex,
-        methodLabel: 'API Key',
-        status: 'completed',
-        accountLabel: 'API Key',
-      };
-    }
+    try {
+      if (options?.apiKey && options.apiKey.trim().length > 0) {
+        this.saveApiKey(providerId, options.apiKey);
+        this.resolveLaunchTicket(launchTicket, { error: '已通过 API Key 完成认证。' });
+        return {
+          sessionId: crypto.randomUUID(),
+          providerId,
+          methodIndex,
+          methodLabel: 'API Key',
+          status: 'completed',
+          accountLabel: 'API Key',
+        };
+      }
 
-    const sessionId = crypto.randomUUID();
-    const methods =
-      meta.backend === 'opencode-plugin'
-        ? await this.opencodeRuntime.getMethods(providerId)
-        : this.nativeRuntime.getMethods(providerId);
-    const methodLabel = methods[methodIndex]?.label ?? 'Sign In';
+      const sessionId = crypto.randomUUID();
+      const methods =
+        meta.backend === 'opencode-plugin'
+          ? await this.opencodeRuntime.getMethods(providerId)
+          : this.nativeRuntime.getMethods(providerId);
+      const methodLabel = methods[methodIndex]?.label ?? 'Sign In';
+      const shouldHostOpen = options?.openBrowser === true || (options?.openBrowser !== false && !launchTicket);
 
-    if (meta.backend === 'native') {
-      const started = await this.nativeRuntime.startMethod(providerId, methodIndex);
+      if (meta.backend === 'native') {
+        const started = await this.nativeRuntime.startMethod(providerId, methodIndex);
+        if (started.directApiKey) {
+          this.resolveLaunchTicket(launchTicket, { error: '该方式需在 DeepSeek Harness 中直接粘贴令牌。' });
+          const view: ProxyAuthSessionView = {
+            sessionId,
+            providerId,
+            methodIndex,
+            methodLabel,
+            status: 'awaiting_code',
+            instructions: '请粘贴该服务的 API Key 或 OAuth 访问令牌。',
+          };
+          this.authSessions.set(sessionId, { view, directApiKey: true });
+          return view;
+        }
+
+        const view: ProxyAuthSessionView = {
+          sessionId,
+          providerId,
+          methodIndex,
+          methodLabel,
+          status: started.method === 'code' ? 'awaiting_code' : 'pending',
+          ...(started.url ? { url: started.url } : {}),
+          ...(started.instructions ? { instructions: started.instructions } : {}),
+          ...(started.userCode ? { userCode: started.userCode } : {}),
+        };
+        const active: ActiveAuthSession = {
+          view,
+          callback: started.callback,
+          cleanup: started.cleanup,
+        };
+        this.authSessions.set(sessionId, active);
+
+        if (started.url) {
+          this.resolveLaunchTicket(launchTicket, { url: started.url });
+          if (shouldHostOpen) {
+            openExternalUrl(started.url);
+          }
+        } else {
+          this.resolveLaunchTicket(launchTicket, { error: '当前登录方式未提供外部网页链接。' });
+        }
+
+        if (started.method === 'auto' && started.callback) {
+          void started
+            .callback()
+            .then((result) => {
+              if (result.ok) {
+                active.view = {
+                  ...active.view,
+                  status: 'completed',
+                  ...(result.accountLabel ? { accountLabel: result.accountLabel } : {}),
+                };
+              } else {
+                active.view = {
+                  ...active.view,
+                  status: 'failed',
+                  error: result.error || 'Authorization failed.',
+                };
+              }
+            })
+            .catch((err) => {
+              active.view = {
+                ...active.view,
+                status: 'failed',
+                error: err instanceof Error ? err.message : String(err),
+              };
+            });
+        }
+
+        return view;
+      }
+
+      // OpenCode plugin-backed provider
+      const started = await this.opencodeRuntime.startMethod(providerId, methodIndex, options?.inputs);
       if (started.directApiKey) {
+        this.resolveLaunchTicket(launchTicket, { error: '该方式需在 DeepSeek Harness 中直接输入 API Key。' });
         const view: ProxyAuthSessionView = {
           sessionId,
           providerId,
           methodIndex,
           methodLabel,
           status: 'awaiting_code',
-          instructions: '请粘贴该服务的 API Key 或 OAuth 访问令牌。',
+          instructions: '请输入 API Key / 授权令牌并提交。',
         };
         this.authSessions.set(sessionId, { view, directApiKey: true });
         return view;
       }
 
+      const abortController = new AbortController();
       const view: ProxyAuthSessionView = {
         sessionId,
         providerId,
@@ -289,38 +444,51 @@ export class ModelHubService {
         status: started.method === 'code' ? 'awaiting_code' : 'pending',
         ...(started.url ? { url: started.url } : {}),
         ...(started.instructions ? { instructions: started.instructions } : {}),
-        ...(started.userCode ? { userCode: started.userCode } : {}),
       };
       const active: ActiveAuthSession = {
         view,
         callback: started.callback,
-        cleanup: started.cleanup,
+        cleanup: () => abortController.abort(),
       };
       this.authSessions.set(sessionId, active);
 
-      if (started.url && options?.openBrowser !== false) {
-        openExternalUrl(started.url);
+      if (started.url) {
+        this.resolveLaunchTicket(launchTicket, { url: started.url });
+        if (shouldHostOpen) {
+          openExternalUrl(started.url);
+        }
+      } else {
+        this.resolveLaunchTicket(launchTicket, { error: '当前登录方式未提供外部网页链接。' });
       }
 
       if (started.method === 'auto' && started.callback) {
         void started
-          .callback()
-          .then((result) => {
-            if (result.ok) {
-              active.view = {
-                ...active.view,
-                status: 'completed',
-                ...(result.accountLabel ? { accountLabel: result.accountLabel } : {}),
-              };
-            } else {
+          .callback(undefined, { signal: abortController.signal })
+          .then((res: any) => {
+            if (abortController.signal.aborted) return;
+            if (res?.type === 'failed') {
               active.view = {
                 ...active.view,
                 status: 'failed',
-                error: result.error || 'Authorization failed.',
+                error: res.message || res.error || 'Sign-in failed.',
               };
+              return;
             }
+            if (res && typeof res === 'object' && (res.type === 'success' || res.access || res.refresh || res.key)) {
+              this.authStore.setForProvider(providerId, {
+                ...res,
+                type: res.key ? 'api' : 'oauth',
+              });
+            }
+            const stored = this.authStore.getForProvider(providerId);
+            active.view = {
+              ...active.view,
+              status: 'completed',
+              accountLabel: extractAccountLabel(stored),
+            };
           })
           .catch((err) => {
+            if (abortController.signal.aborted) return;
             active.view = {
               ...active.view,
               status: 'failed',
@@ -330,81 +498,11 @@ export class ModelHubService {
       }
 
       return view;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.resolveLaunchTicket(launchTicket, { error: msg });
+      throw err;
     }
-
-    // OpenCode plugin-backed provider
-    const started = await this.opencodeRuntime.startMethod(providerId, methodIndex, options?.inputs);
-    if (started.directApiKey) {
-      const view: ProxyAuthSessionView = {
-        sessionId,
-        providerId,
-        methodIndex,
-        methodLabel,
-        status: 'awaiting_code',
-        instructions: '请输入 API Key / 授权令牌并提交。',
-      };
-      this.authSessions.set(sessionId, { view, directApiKey: true });
-      return view;
-    }
-
-    const abortController = new AbortController();
-    const view: ProxyAuthSessionView = {
-      sessionId,
-      providerId,
-      methodIndex,
-      methodLabel,
-      status: started.method === 'code' ? 'awaiting_code' : 'pending',
-      ...(started.url ? { url: started.url } : {}),
-      ...(started.instructions ? { instructions: started.instructions } : {}),
-    };
-    const active: ActiveAuthSession = {
-      view,
-      callback: started.callback,
-      cleanup: () => abortController.abort(),
-    };
-    this.authSessions.set(sessionId, active);
-
-    if (started.url && options?.openBrowser !== false) {
-      openExternalUrl(started.url);
-    }
-
-    if (started.method === 'auto' && started.callback) {
-      void started
-        .callback(undefined, { signal: abortController.signal })
-        .then((res: any) => {
-          if (abortController.signal.aborted) return;
-          if (res?.type === 'failed') {
-            active.view = {
-              ...active.view,
-              status: 'failed',
-              error: res.message || res.error || 'Sign-in failed.',
-            };
-            return;
-          }
-          if (res && typeof res === 'object' && (res.type === 'success' || res.access || res.refresh || res.key)) {
-            this.authStore.setForProvider(providerId, {
-              ...res,
-              type: res.key ? 'api' : 'oauth',
-            });
-          }
-          const stored = this.authStore.getForProvider(providerId);
-          active.view = {
-            ...active.view,
-            status: 'completed',
-            accountLabel: extractAccountLabel(stored),
-          };
-        })
-        .catch((err) => {
-          if (abortController.signal.aborted) return;
-          active.view = {
-            ...active.view,
-            status: 'failed',
-            error: err instanceof Error ? err.message : String(err),
-          };
-        });
-    }
-
-    return view;
   }
 
   getAuthSession(sessionId: string): ProxyAuthSessionView | undefined {

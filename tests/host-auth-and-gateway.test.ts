@@ -166,4 +166,58 @@ describe('ModelHubService local auth import and loopback gateway', () => {
       await service.dispose();
     }
   });
+
+  it('redirects /auth/launch/:ticket both before and after startAuth resolves and reads real DSH settings.describe() array shape', async () => {
+    const fakeHome = makeTempDir('dmh-launch-home-');
+    const dataDir = makeTempDir('dmh-launch-data-');
+    const fakeCtx = {
+      settings: {
+        // Real DSH host ctx.settings.describe() returns an array with `ns` + `value`
+        describe: () => [
+          {
+            ns: 'llm-pi-ai',
+            value: {
+              providers: {
+                'proxy-codex': { models: [{ id: 'gpt-5.3-codex' }, { id: 'gpt-5.4' }] },
+                magpie: { models: [{ id: 'group/deepseek-v4.1-flash' }] },
+              },
+            },
+          },
+        ],
+      },
+    };
+    const service = new ModelHubService(fakeCtx, { dataDir, homeDir: fakeHome, preferredPort: 0 });
+
+    try {
+      const status = await service.ensureGatewayStarted();
+      const listed = await service.listProxies();
+      const codexRow = listed.proxies.find((p) => p.meta.id === 'codex');
+      expect(codexRow?.syncedToDsh).toBe(true);
+      expect(codexRow?.syncedModelCount).toBe(2);
+
+      // Case 1: browser hits /auth/launch/:ticket BEFORE startAuth resolves the URL
+      const ticketEarly = 'ticketEarly1234567890abcdef';
+      const pendingFetch = fetch(`${status.baseUrl}/auth/launch/${ticketEarly}`, { redirect: 'manual' });
+      await new Promise((r) => setTimeout(r, 25));
+      const session = await service.startAuth('codex', 0, {
+        openBrowser: false,
+        launchTicket: ticketEarly,
+      });
+      const resEarly = await pendingFetch;
+      expect(resEarly.status).toBe(302);
+      expect(resEarly.headers.get('location')).toBe(session.url);
+      service.cancelAuth(session.sessionId);
+
+      // Case 2: browser hits /auth/launch/:ticket AFTER startAuth already resolved it
+      const resCached = await fetch(`${status.baseUrl}/auth/launch/${ticketEarly}`, { redirect: 'manual' });
+      expect(resCached.status).toBe(302);
+      expect(resCached.headers.get('location')).toBe(session.url);
+
+      // Case 3: invalid ticket rejected cleanly
+      const resBad = await fetch(`${status.baseUrl}/auth/launch/short`, { redirect: 'manual' });
+      expect(resBad.status).toBe(404);
+    } finally {
+      await service.dispose();
+    }
+  });
 });
