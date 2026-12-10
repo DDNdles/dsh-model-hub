@@ -116,7 +116,8 @@
     "openingBrowser": "Opening browser sign-in page…",
     "reopenBrowser": "Reopen Browser",
     "retryWebSignIn": "Retry Web Sign In",
-    "switchMethod": "Other sign-in methods"
+    "switchMethod": "Other sign-in methods",
+    "hostRestartRequired": "DSH Desktop background host is still running an older cached version (UI v{client}, host v{host}). Please fully quit DeepSeek Harness from the system tray and relaunch it."
   },
   "messages": {
     "loading": "Loading model configuration…",

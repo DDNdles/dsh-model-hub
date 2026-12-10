@@ -116,7 +116,8 @@
     "openingBrowser": "Abrindo página de login no navegador…",
     "reopenBrowser": "Reabrir navegador",
     "retryWebSignIn": "Tentar login web novamente",
-    "switchMethod": "Outros métodos de login"
+    "switchMethod": "Outros métodos de login",
+    "hostRestartRequired": "O processo em segundo plano do DSH Desktop ainda está em uma versão antiga (UI v{client}, host v{host}). Encerre o DeepSeek Harness completamente na bandeja do sistema e abra novamente."
   },
   "messages": {
     "loading": "Loading model configuration…",

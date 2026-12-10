@@ -8,14 +8,15 @@ import {
   Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { formatTokenCapacity } from '../core/auto-config.js';
-import type {
-  DiscoveredProxyModel,
-  GatewayStatus,
-  HubPreferences,
-  ModelDraft,
-  ProxyAuthMethodInfo,
-  ProxyAuthSessionView,
-  ProxyProviderStatus,
+import {
+  PLUGIN_VERSION,
+  type DiscoveredProxyModel,
+  type GatewayStatus,
+  type HubPreferences,
+  type ModelDraft,
+  type ProxyAuthMethodInfo,
+  type ProxyAuthSessionView,
+  type ProxyProviderStatus,
 } from '../core/types.js';
 import { ProxyLogo } from './proxy-logos.js';
 import { rpc } from './rpc.js';
@@ -332,13 +333,28 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     return <p className="dmh-muted">{t('proxy.loading')}</p>;
   }
 
+  const hostStale = Boolean(gateway && gateway.hostVersion !== PLUGIN_VERSION);
+
   return (
     <div className="dmh-provider-list">
+      {hostStale ? (
+        <div className="dmh-banner dmh-banner--warn">
+          <span>
+            {t('proxy.hostRestartRequired')
+              .replace('{client}', PLUGIN_VERSION)
+              .replace('{host}', gateway?.hostVersion || '<0.1.4')}
+          </span>
+        </div>
+      ) : null}
+
       <div className="dmh-banner">
         <div className="dmh-card-meta">
           <span className={`dmh-dot ${gateway?.running ? 'dmh-dot--ok' : 'dmh-dot--warn'}`} />
           <strong>{t('proxy.gatewayTitle')}</strong>
           <span>{gateway?.running ? gateway.baseUrl : t('proxy.gatewayStarting')}</span>
+          {gateway?.hostVersion ? (
+            <span className="dmh-badge">v{gateway.hostVersion}</span>
+          ) : null}
         </div>
         <div className="dmh-card-actions">
           <Button variant="outline" size="sm" onClick={() => void loadProxies()}>

@@ -116,7 +116,8 @@
     "openingBrowser": "正在打开浏览器登录页…",
     "reopenBrowser": "重新打开网页",
     "retryWebSignIn": "重试网页登录",
-    "switchMethod": "切换其他登录方式"
+    "switchMethod": "切换其他登录方式",
+    "hostRestartRequired": "检测到 DSH 桌面端后台插件进程仍停留在旧版（界面 v{client}，后台 v{host}）。请右键右下角系统托盘彻底退出并重启 DeepSeek Harness 以加载新版反代引擎。"
   },
   "messages": {
     "loading": "正在加载模型配置…",

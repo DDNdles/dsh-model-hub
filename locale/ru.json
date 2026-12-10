@@ -116,7 +116,8 @@
     "openingBrowser": "Открытие страницы входа в браузере…",
     "reopenBrowser": "Открыть снова",
     "retryWebSignIn": "Повторить вход в браузере",
-    "switchMethod": "Другие способы входа"
+    "switchMethod": "Другие способы входа",
+    "hostRestartRequired": "Фоновый процесс DSH Desktop всё ещё использует старую версию (UI v{client}, хост v{host}). Полностью закройте DeepSeek Harness из системного трея и перезапустите его."
   },
   "messages": {
     "loading": "Loading model configuration…",

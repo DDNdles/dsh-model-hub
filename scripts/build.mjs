@@ -29,6 +29,41 @@ assertion(Number(process.versions.node.split('.')[0]) >= 24, `Node 24 or newer i
 
 await fs.mkdir('dist/host', { recursive: true });
 await fs.rm('dist/host/index.js.map', { force: true });
+const magpiePluginsEsbuild = {
+  name: 'dsh-magpie-opencode-plugins',
+  setup(buildApi) {
+    const nm = path.resolve('node_modules', '@magpie-community');
+    const rel = (pkg) => JSON.stringify(path.join(nm, pkg, 'opencode.mjs'));
+    buildApi.onResolve({ filter: /^virtual:dsh-magpie-plugins$/ }, () => ({
+      path: 'virtual:dsh-magpie-plugins',
+      namespace: 'dsh-magpie',
+    }));
+    buildApi.onLoad({ filter: /.*/, namespace: 'dsh-magpie' }, () => ({
+      resolveDir: process.cwd(),
+      loader: 'js',
+      contents: `
+        import { ZCodeAuthPlugin } from ${rel('opencode-zcode-auth')};
+        import { QoderAuthPlugin, QoderCNAuthPlugin } from ${rel('opencode-qoder-auth')};
+        import { WorkBuddyAuthPlugin, WorkBuddyAIAuthPlugin } from ${rel('opencode-workbuddy-auth')};
+        import { CursorAuthPlugin } from ${rel('opencode-cursor-auth')};
+        import { ZenFreePlugin } from ${rel('opencode-zen-free-auth')};
+        import { KiroAuthPlugin } from ${rel('opencode-kiro-auth')};
+
+        export const MAGPIE_OPENCODE_PLUGINS = {
+          zcode: ZCodeAuthPlugin,
+          qoder: QoderAuthPlugin,
+          qodercn: QoderCNAuthPlugin,
+          workbuddy: WorkBuddyAuthPlugin,
+          'workbuddy-intl': WorkBuddyAIAuthPlugin,
+          cursor: CursorAuthPlugin,
+          opencode: ZenFreePlugin,
+          kiro: KiroAuthPlugin,
+        };
+      `,
+    }));
+  },
+};
+
 await build({
   entryPoints: ['src/host/index.ts'],
   outfile: 'dist/host/index.js',
@@ -36,7 +71,9 @@ await build({
   target: 'node24',
   format: 'esm',
   bundle: true,
-  packages: 'external',
+  minifySyntax: true,
+  external: ['@deepseek-ai/*', 'node:*'],
+  plugins: [magpiePluginsEsbuild],
   sourcemap: false,
 });
 

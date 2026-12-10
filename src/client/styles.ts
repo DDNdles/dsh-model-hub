@@ -117,6 +117,12 @@ export const MODEL_HUB_CSS = `
   color: #ef4444;
 }
 
+.dmh-banner--warn {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+}
+
 .dmh-provider-list {
   display: flex;
   flex-direction: column;

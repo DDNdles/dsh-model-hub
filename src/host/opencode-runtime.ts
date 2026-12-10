@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { MAGPIE_OPENCODE_PLUGINS } from 'virtual:dsh-magpie-plugins';
 import { inferModelCapabilities, type UpstreamModelHint } from '../core/auto-config.js';
 import {
   PROXY_PROVIDER_METADATA,
@@ -11,8 +10,6 @@ import {
   type ProxyProviderId,
 } from '../core/types.js';
 import type { ModelHubAuthStore, StoredAuthRecord } from './auth-store.js';
-
-const runtimeRequire = createRequire(import.meta.url);
 
 interface OpenCodePluginHooks {
   auth?: {
@@ -128,30 +125,13 @@ export class OpenCodePluginRuntime {
     if (existing) return existing;
 
     const meta = PROXY_PROVIDER_METADATA[providerId];
-    if (meta.backend !== 'opencode-plugin' || !meta.packageName || !meta.exportName) {
+    if (meta.backend !== 'opencode-plugin') {
       throw new Error(`Provider "${providerId}" is not an OpenCode plugin provider.`);
     }
 
-    // @magpie-community/opencode-*-auth packages declare "exports": { ".": "./opencode2.mjs" }
-    // while keeping the OpenCode 1.x plugin exports (*AuthPlugin) in sibling "./opencode.mjs".
-    // Resolve the package root via createRequire so we can load opencode.mjs directly by file URL
-    // without tripping ERR_PACKAGE_PATH_NOT_EXPORTED.
-    let mod: Record<string, unknown>;
-    try {
-      const entryPath = runtimeRequire.resolve(meta.packageName);
-      const opencodePath = path.join(path.dirname(entryPath), 'opencode.mjs');
-      if (fs.existsSync(opencodePath)) {
-        mod = (await import(pathToFileURL(opencodePath).href)) as Record<string, unknown>;
-      } else {
-        mod = (await import(meta.packageName)) as Record<string, unknown>;
-      }
-    } catch {
-      mod = (await import(meta.packageName)) as Record<string, unknown>;
-    }
-
-    const pluginFn = mod[meta.exportName];
+    const pluginFn = MAGPIE_OPENCODE_PLUGINS[providerId];
     if (typeof pluginFn !== 'function') {
-      throw new Error(`Export "${meta.exportName}" not found in package "${meta.packageName}".`);
+      throw new Error(`Bundled plugin handler not found for provider "${providerId}".`);
     }
 
     const hooks = (await pluginFn(this.createPluginInput(providerId))) as OpenCodePluginHooks;

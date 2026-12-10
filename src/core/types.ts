@@ -1,3 +1,5 @@
+export const PLUGIN_VERSION = '0.1.4';
+
 export const PROXY_PROVIDER_IDS = [
   'codex',
   'zcode',
@@ -320,6 +322,7 @@ export interface GatewayStatus {
   readonly running: boolean;
   readonly port: number;
   readonly baseUrl: string;
+  readonly hostVersion?: string;
   readonly magpieDetected: boolean;
   readonly magpieBaseUrl?: string;
 }

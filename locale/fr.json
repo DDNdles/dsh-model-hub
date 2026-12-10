@@ -116,7 +116,8 @@
     "openingBrowser": "Ouverture de la page de connexion…",
     "reopenBrowser": "Rouvrir dans le navigateur",
     "retryWebSignIn": "Réessayer la connexion web",
-    "switchMethod": "Autres méthodes de connexion"
+    "switchMethod": "Autres méthodes de connexion",
+    "hostRestartRequired": "Le processus arrière-plan de DSH Desktop exécute encore une ancienne version (UI v{client}, hôte v{host}). Veuillez quitter complètement DeepSeek Harness depuis la zone de notification et le relancer."
   },
   "messages": {
     "loading": "Loading model configuration…",

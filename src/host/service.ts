@@ -5,6 +5,7 @@ import {
   type BatchAutoConfigSummary,
 } from '../core/auto-config.js';
 import {
+  PLUGIN_VERSION,
   PROXY_PROVIDER_IDS,
   PROXY_PROVIDER_METADATA,
   type DiscoveredProxyModel,
@@ -110,6 +111,7 @@ export class ModelHubService {
       running: this.gateway.running,
       port: this.gateway.port,
       baseUrl: this.gateway.baseUrl,
+      hostVersion: PLUGIN_VERSION,
       magpieDetected: magpie.detected,
       ...(magpie.baseUrl ? { magpieBaseUrl: magpie.baseUrl } : {}),
     };

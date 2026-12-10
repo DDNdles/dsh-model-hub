@@ -116,7 +116,8 @@
     "openingBrowser": "ブラウザのログインページを開いています…",
     "reopenBrowser": "ページを再オープン",
     "retryWebSignIn": "Web ログインを再試行",
-    "switchMethod": "他のログイン方法"
+    "switchMethod": "他のログイン方法",
+    "hostRestartRequired": "DSH デスクトップのバックグラウンドホストが旧バージョンのままです（UI v{client}、ホスト v{host}）。タスクトレイから DeepSeek Harness を完全終了して再起動してください。"
   },
   "messages": {
     "loading": "Loading model configuration…",
