@@ -108,4 +108,62 @@ describe('ModelHubService local auth import and loopback gateway', () => {
       await service.dispose();
     }
   });
+
+  it('loads all 8 @magpie-community opencode.mjs plugins and preserves oauth type on callback completion', async () => {
+    const fakeHome = makeTempDir('dmh-oc-home-');
+    const dataDir = makeTempDir('dmh-oc-data-');
+    const service = new ModelHubService({}, { dataDir, homeDir: fakeHome, disableGateway: true });
+
+    try {
+      const pluginProviders = [
+        'zcode',
+        'qoder',
+        'qodercn',
+        'workbuddy',
+        'workbuddy-intl',
+        'cursor',
+        'opencode',
+        'kiro',
+      ] as const;
+
+      for (const id of pluginProviders) {
+        const hooks = await service.opencodeRuntime.ensureLoaded(id);
+        expect(hooks.auth, `${id} should expose auth hooks`).toBeDefined();
+        const methods = await service.opencodeRuntime.getMethods(id);
+        expect(methods.length, `${id} should expose at least 1 auth method`).toBeGreaterThan(0);
+      }
+
+      // Verify Kiro protocol matches opencode-kiro-auth Anthropic Messages endpoint
+      const kiroBuilt = await service.buildDshRouteProfile('kiro', [{ id: 'claude-sonnet-4-6' }]);
+      expect(kiroBuilt.profile.api).toBe('anthropic-messages');
+
+      // Verify plugin callback returning { type: 'success', access: '...' } is saved as type: 'oauth'
+      const fakeStart = async () => ({
+        url: 'https://example.com/oauth?a=1&b=2',
+        instructions: 'Test browser sign-in',
+        method: 'auto' as const,
+        callback: async () => ({
+          type: 'success',
+          access: 'tok_wb_ai_123',
+          refresh: 'ref_wb_ai_456',
+          accountId: 'user@workbuddy.ai',
+        }),
+      });
+      (service.opencodeRuntime as any).startMethod = fakeStart;
+
+      const session = await service.startAuth('workbuddy-intl', 0, { openBrowser: false });
+      expect(session.url).toBe('https://example.com/oauth?a=1&b=2');
+
+      // Wait briefly for the auto callback microtask to settle
+      await new Promise((r) => setTimeout(r, 20));
+      const completed = service.getAuthSession(session.sessionId);
+      expect(completed?.status).toBe('completed');
+      const stored = service.authStore.getForProvider('workbuddy-intl');
+      expect(stored?.type).toBe('oauth');
+      expect(stored?.access).toBe('tok_wb_ai_123');
+      expect(stored?.accountId).toBe('user@workbuddy.ai');
+    } finally {
+      await service.dispose();
+    }
+  });
 });

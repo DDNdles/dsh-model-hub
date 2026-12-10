@@ -99,7 +99,7 @@
     "updateModels": "更新模型",
     "signOut": "退出",
     "importLocalBtn": "导入本机登录",
-    "signInBtn": "登录接入",
+    "signInBtn": "网页登录",
     "signInModalTitle": "登录反代服务",
     "syncModalTitle": "同步模型到 DSH",
     "syncConfirm": "同步所选 ({count})",
@@ -111,7 +111,12 @@
     "importedAll": "已从本机导入 {count} 个反代登录态。",
     "importedOne": "已导入 {name} 的本机登录态。",
     "signedOut": "已退出 {name}。",
-    "syncedToast": "已将 {name} 模型同步至 DSH，并自动补全思考强度与多模态。"
+    "syncedToast": "已将 {name} 模型同步至 DSH，并自动补全思考强度与多模态。",
+    "otherMethodsBtn": "其他方式",
+    "openingBrowser": "正在打开浏览器登录页…",
+    "reopenBrowser": "重新打开网页",
+    "retryWebSignIn": "重试网页登录",
+    "switchMethod": "切换其他登录方式"
   },
   "messages": {
     "loading": "正在加载模型配置…",

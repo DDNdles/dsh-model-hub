@@ -99,7 +99,7 @@
     "updateModels": "Update Models",
     "signOut": "Sign Out",
     "importLocalBtn": "Import Local Login",
-    "signInBtn": "Sign In",
+    "signInBtn": "Iniciar en web",
     "signInModalTitle": "Sign In to Proxy",
     "syncModalTitle": "Sync Models to DSH",
     "syncConfirm": "Sync Selected ({count})",
@@ -111,7 +111,12 @@
     "importedAll": "Imported {count} local reverse-proxy credentials.",
     "importedOne": "Imported local credentials for {name}.",
     "signedOut": "Signed out of {name}.",
-    "syncedToast": "Synced {name} models to DSH with automatic thinking & multimodal config."
+    "syncedToast": "Synced {name} models to DSH with automatic thinking & multimodal config.",
+    "otherMethodsBtn": "Otros",
+    "openingBrowser": "Abriendo la página de inicio de sesión…",
+    "reopenBrowser": "Reabrir navegador",
+    "retryWebSignIn": "Reintentar inicio web",
+    "switchMethod": "Otros métodos de inicio"
   },
   "messages": {
     "loading": "Loading model configuration…",

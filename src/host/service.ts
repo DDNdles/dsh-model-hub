@@ -23,22 +23,37 @@ import { OpenCodePluginRuntime } from './opencode-runtime.js';
 
 interface ActiveAuthSession {
   view: ProxyAuthSessionView;
-  callback?: (code?: string) => Promise<unknown>;
+  callback?: (code?: string, opts?: { signal?: AbortSignal }) => Promise<unknown>;
   cleanup?: () => void;
   directApiKey?: boolean;
 }
 
-function openExternalUrl(url: string): void {
+function openExternalUrl(url: string): boolean {
   try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const safeUrl = parsed.toString();
     if (process.platform === 'win32') {
-      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+      // Pass URL through environment variable so PowerShell Start-Process never trips on `&`, `%`, or quotes
+      spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', 'Start-Process -FilePath $env:DMH_OPEN_URL'],
+        {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+          env: { ...process.env, DMH_OPEN_URL: safeUrl },
+        },
+      ).unref();
     } else if (process.platform === 'darwin') {
-      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+      spawn('open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
     } else {
-      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+      spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
     }
+    return true;
   } catch {
     // Non-fatal: the URL is always rendered in the UI for manual click/copy
+    return false;
   }
 }
 
@@ -218,10 +233,14 @@ export class ModelHubService {
     return { ok: true };
   }
 
+  openUrl(url: string): { ok: boolean } {
+    return { ok: openExternalUrl(url) };
+  }
+
   async startAuth(
     providerId: ProxyProviderId,
     methodIndex = 0,
-    options?: { openBrowser?: boolean; apiKey?: string },
+    options?: { openBrowser?: boolean; apiKey?: string; inputs?: Record<string, string> },
   ): Promise<ProxyAuthSessionView> {
     const meta = PROXY_PROVIDER_METADATA[providerId];
     this.lastErrors.delete(providerId);
@@ -312,7 +331,7 @@ export class ModelHubService {
     }
 
     // OpenCode plugin-backed provider
-    const started = await this.opencodeRuntime.startMethod(providerId, methodIndex);
+    const started = await this.opencodeRuntime.startMethod(providerId, methodIndex, options?.inputs);
     if (started.directApiKey) {
       const view: ProxyAuthSessionView = {
         sessionId,
@@ -326,6 +345,7 @@ export class ModelHubService {
       return view;
     }
 
+    const abortController = new AbortController();
     const view: ProxyAuthSessionView = {
       sessionId,
       providerId,
@@ -338,6 +358,7 @@ export class ModelHubService {
     const active: ActiveAuthSession = {
       view,
       callback: started.callback,
+      cleanup: () => abortController.abort(),
     };
     this.authSessions.set(sessionId, active);
 
@@ -347,8 +368,9 @@ export class ModelHubService {
 
     if (started.method === 'auto' && started.callback) {
       void started
-        .callback()
+        .callback(undefined, { signal: abortController.signal })
         .then((res: any) => {
+          if (abortController.signal.aborted) return;
           if (res?.type === 'failed') {
             active.view = {
               ...active.view,
@@ -357,10 +379,10 @@ export class ModelHubService {
             };
             return;
           }
-          if (res && typeof res === 'object' && (res.access || res.refresh || res.key)) {
+          if (res && typeof res === 'object' && (res.type === 'success' || res.access || res.refresh || res.key)) {
             this.authStore.setForProvider(providerId, {
-              type: res.key ? 'api' : 'oauth',
               ...res,
+              type: res.key ? 'api' : 'oauth',
             });
           }
           const stored = this.authStore.getForProvider(providerId);
@@ -371,6 +393,7 @@ export class ModelHubService {
           };
         })
         .catch((err) => {
+          if (abortController.signal.aborted) return;
           active.view = {
             ...active.view,
             status: 'failed',
@@ -414,10 +437,10 @@ export class ModelHubService {
       return active.view;
     }
 
-    if (res && (res.access || res.refresh || res.key)) {
+    if (res && (res.type === 'success' || res.access || res.refresh || res.key)) {
       this.authStore.setForProvider(active.view.providerId, {
-        type: res.key ? 'api' : 'oauth',
         ...res,
+        type: res.key ? 'api' : 'oauth',
       });
     }
     const stored = this.authStore.getForProvider(active.view.providerId);

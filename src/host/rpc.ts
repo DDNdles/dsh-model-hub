@@ -27,6 +27,7 @@ const MUTATING_ENDPOINTS = new Set([
   'startAuth',
   'submitAuthCode',
   'cancelAuth',
+  'openUrl',
   'updatePreferences',
 ]);
 
@@ -98,7 +99,20 @@ export class ModelHubRpcService extends TypertRemoteService {
           const methodIndex = typeof payload.methodIndex === 'number' ? payload.methodIndex : 0;
           const openBrowser = typeof payload.openBrowser === 'boolean' ? payload.openBrowser : true;
           const apiKey = typeof payload.apiKey === 'string' ? payload.apiKey : undefined;
-          return await this.service.startAuth(providerId, methodIndex, { openBrowser, apiKey });
+          const rawInputs = payload.inputs;
+          const inputs =
+            rawInputs && typeof rawInputs === 'object' && !Array.isArray(rawInputs)
+              ? Object.fromEntries(
+                  Object.entries(rawInputs as Record<string, unknown>)
+                    .filter(([, v]) => typeof v === 'string')
+                    .map(([k, v]) => [k, String(v)]),
+                )
+              : undefined;
+          return await this.service.startAuth(providerId, methodIndex, { openBrowser, apiKey, inputs });
+        }
+        case 'openUrl': {
+          const url = typeof payload.url === 'string' ? payload.url : '';
+          return this.service.openUrl(url);
         }
         case 'authSession': {
           const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : '';

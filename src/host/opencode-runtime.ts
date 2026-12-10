@@ -1,13 +1,18 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { inferModelCapabilities, type UpstreamModelHint } from '../core/auto-config.js';
 import {
   PROXY_PROVIDER_METADATA,
   type DiscoveredProxyModel,
   type ProxyAuthMethodInfo,
+  type ProxyAuthPromptInfo,
   type ProxyProviderId,
 } from '../core/types.js';
 import type { ModelHubAuthStore, StoredAuthRecord } from './auth-store.js';
+
+const runtimeRequire = createRequire(import.meta.url);
 
 interface OpenCodePluginHooks {
   auth?: {
@@ -25,12 +30,19 @@ interface OpenCodePluginHooks {
       type: 'oauth' | 'api';
       label: string;
       description?: string;
-      prompts?: Array<{ type?: string; key?: string; message?: string }>;
+      prompts?: Array<{
+        type?: string;
+        key?: string;
+        message?: string;
+        placeholder?: string;
+        options?: Array<{ label?: string; value?: string; hint?: string }>;
+        condition?: (inputs: Record<string, string>) => boolean;
+      }>;
       authorize?: (inputs?: Record<string, string>) => Promise<{
         url?: string;
         instructions?: string;
         method?: 'auto' | 'code';
-        callback?: (code?: string) => Promise<Record<string, unknown>>;
+        callback?: (code?: string, opts?: { signal?: AbortSignal }) => Promise<Record<string, unknown>>;
       }>;
     }>;
   };
@@ -120,9 +132,22 @@ export class OpenCodePluginRuntime {
       throw new Error(`Provider "${providerId}" is not an OpenCode plugin provider.`);
     }
 
-    const mod = (await import(`${meta.packageName}/opencode.mjs`).catch(async () => {
-      return await import(meta.packageName!);
-    })) as Record<string, unknown>;
+    // @magpie-community/opencode-*-auth packages declare "exports": { ".": "./opencode2.mjs" }
+    // while keeping the OpenCode 1.x plugin exports (*AuthPlugin) in sibling "./opencode.mjs".
+    // Resolve the package root via createRequire so we can load opencode.mjs directly by file URL
+    // without tripping ERR_PACKAGE_PATH_NOT_EXPORTED.
+    let mod: Record<string, unknown>;
+    try {
+      const entryPath = runtimeRequire.resolve(meta.packageName);
+      const opencodePath = path.join(path.dirname(entryPath), 'opencode.mjs');
+      if (fs.existsSync(opencodePath)) {
+        mod = (await import(pathToFileURL(opencodePath).href)) as Record<string, unknown>;
+      } else {
+        mod = (await import(meta.packageName)) as Record<string, unknown>;
+      }
+    } catch {
+      mod = (await import(meta.packageName)) as Record<string, unknown>;
+    }
 
     const pluginFn = mod[meta.exportName];
     if (typeof pluginFn !== 'function') {
@@ -138,12 +163,61 @@ export class OpenCodePluginRuntime {
     try {
       const hooks = await this.ensureLoaded(providerId);
       const methods = hooks.auth?.methods ?? [];
-      return methods.map((m, index) => ({
-        index,
-        type: m.type === 'api' ? 'api' : 'oauth',
-        label: m.label || (m.type === 'api' ? 'API Key' : 'OAuth Sign-In'),
-        ...(m.description ? { description: m.description } : {}),
-      }));
+      return methods.map((m, index) => {
+        const prompts: ProxyAuthPromptInfo[] | undefined = Array.isArray(m.prompts) && m.prompts.length > 0
+          ? m.prompts
+              .filter((p): p is NonNullable<typeof p> & { key: string } => typeof p?.key === 'string' && p.key.length > 0)
+              .map((p) => {
+                const promptType: ProxyAuthPromptInfo['type'] =
+                  p.type === 'select' ? 'select' : p.type === 'password' ? 'password' : 'text';
+                const options = Array.isArray(p.options)
+                  ? p.options
+                      .filter((o) => typeof o?.value === 'string')
+                      .map((o) => ({
+                        label: String(o.label || o.value),
+                        value: String(o.value),
+                        ...(typeof o.hint === 'string' && o.hint ? { hint: o.hint } : {}),
+                      }))
+                  : undefined;
+                let whenKey: string | undefined;
+                let whenValue: string | undefined;
+                if (typeof p.condition === 'function') {
+                  // Detect simple equality conditions (e.g. Kiro enterprise startUrl/region)
+                  const selectPrompt = m.prompts?.find((q) => q?.type === 'select' && typeof q?.key === 'string' && Array.isArray(q?.options));
+                  if (selectPrompt?.key && Array.isArray(selectPrompt.options)) {
+                    for (const opt of selectPrompt.options) {
+                      if (typeof opt?.value === 'string') {
+                        try {
+                          if (p.condition({ [selectPrompt.key]: opt.value })) {
+                            whenKey = selectPrompt.key;
+                            whenValue = opt.value;
+                            break;
+                          }
+                        } catch {
+                          // ignore condition probe error
+                        }
+                      }
+                    }
+                  }
+                }
+                return {
+                  key: p.key,
+                  type: promptType,
+                  message: String(p.message || p.key),
+                  ...(typeof p.placeholder === 'string' && p.placeholder ? { placeholder: p.placeholder } : {}),
+                  ...(options && options.length > 0 ? { options } : {}),
+                  ...(whenKey && whenValue ? { whenKey, whenValue } : {}),
+                };
+              })
+          : undefined;
+        return {
+          index,
+          type: m.type === 'api' ? 'api' : 'oauth',
+          label: m.label || (m.type === 'api' ? 'API Key' : 'OAuth Sign-In'),
+          ...(m.description ? { description: m.description } : {}),
+          ...(prompts && prompts.length > 0 ? { prompts } : {}),
+        };
+      });
     } catch {
       return [];
     }
@@ -157,7 +231,7 @@ export class OpenCodePluginRuntime {
     url?: string;
     instructions?: string;
     method?: 'auto' | 'code';
-    callback?: (code?: string) => Promise<Record<string, unknown>>;
+    callback?: (code?: string, opts?: { signal?: AbortSignal }) => Promise<Record<string, unknown>>;
     directApiKey?: boolean;
   }> {
     const hooks = await this.ensureLoaded(providerId);
@@ -171,7 +245,11 @@ export class OpenCodePluginRuntime {
     if (typeof method.authorize !== 'function') {
       throw new Error(`Auth method "${method.label}" does not support authorize().`);
     }
-    const res = await method.authorize(inputs ?? {});
+    const effectiveInputs: Record<string, string> =
+      providerId === 'kiro' && methodIndex === 0
+        ? { loginMethod: 'portal', ...(inputs ?? {}) }
+        : { ...(inputs ?? {}) };
+    const res = await method.authorize(effectiveInputs);
     return {
       url: res?.url,
       instructions: res?.instructions,
@@ -300,7 +378,11 @@ export class OpenCodePluginRuntime {
   ): Promise<Response> {
     const loader = await this.resolveLoader(providerId);
     const meta = PROXY_PROVIDER_METADATA[providerId];
-    const base = (loader.baseURL || (meta.protocol === 'anthropic-messages' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1')).replace(/\/+$/, '');
+    const base = (
+      loader.baseURL ||
+      meta.defaultUpstreamBaseUrl ||
+      (meta.protocol === 'anthropic-messages' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1')
+    ).replace(/\/+$/, '');
     const normalizedSub = subPath.startsWith('/') ? subPath : `/${subPath}`;
 
     let targetUrl: string;

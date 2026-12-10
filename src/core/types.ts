@@ -64,6 +64,7 @@ export interface ProxyProviderMetadata {
   readonly descriptionEn: string;
   readonly packageName?: string;
   readonly exportName?: string;
+  readonly defaultUpstreamBaseUrl?: string;
   readonly keyless?: boolean;
 }
 
@@ -140,11 +141,12 @@ export const PROXY_PROVIDER_METADATA: Readonly<Record<ProxyProviderId, ProxyProv
     protocol: 'openai-completions',
     apiPath: '/v1',
     accent: '#0EA5E9',
-    localSourceHint: 'Magpie · CodeBuddy 桌面端',
-    descriptionZh: '腾讯 WorkBuddy 国内版反代（支持浏览器登录、桌面端登录态与 API Key）',
-    descriptionEn: 'Tencent WorkBuddy China build proxy (browser OAuth, desktop sign-in, or API key)',
+    localSourceHint: '网页登录 · workbuddy.cn',
+    descriptionZh: '腾讯 WorkBuddy 国内版反代（点击登录直接打开网页授权，亦支持 API Key）',
+    descriptionEn: 'Tencent WorkBuddy China proxy (direct browser sign-in or API key)',
     packageName: '@magpie-community/opencode-workbuddy-auth',
     exportName: 'WorkBuddyAuthPlugin',
+    defaultUpstreamBaseUrl: 'https://copilot.tencent.com/v2',
   },
   'workbuddy-intl': {
     id: 'workbuddy-intl',
@@ -156,11 +158,12 @@ export const PROXY_PROVIDER_METADATA: Readonly<Record<ProxyProviderId, ProxyProv
     protocol: 'openai-completions',
     apiPath: '/v1',
     accent: '#0284C7',
-    localSourceHint: 'Magpie · workbuddy.ai',
-    descriptionZh: 'WorkBuddy AI 国际版订阅反代（浏览器登录 / API Key）',
-    descriptionEn: 'WorkBuddy AI international build proxy (browser OAuth or API key)',
+    localSourceHint: '网页登录 · workbuddy.ai',
+    descriptionZh: 'WorkBuddy AI 国际版订阅反代（点击登录直接打开网页授权，亦支持 API Key）',
+    descriptionEn: 'WorkBuddy AI international proxy (direct browser sign-in or API key)',
     packageName: '@magpie-community/opencode-workbuddy-auth',
     exportName: 'WorkBuddyAIAuthPlugin',
+    defaultUpstreamBaseUrl: 'https://www.workbuddy.ai/v2',
   },
   'claude-code': {
     id: 'claude-code',
@@ -207,6 +210,7 @@ export const PROXY_PROVIDER_METADATA: Readonly<Record<ProxyProviderId, ProxyProv
     descriptionEn: 'OpenCode Zen Free model proxy (zero-key public access with live model discovery)',
     packageName: '@magpie-community/opencode-zen-free-auth',
     exportName: 'ZenFreePlugin',
+    defaultUpstreamBaseUrl: 'https://opencode.ai/inference/openai/v1',
     keyless: true,
   },
   kiro: {
@@ -216,12 +220,12 @@ export const PROXY_PROVIDER_METADATA: Readonly<Record<ProxyProviderId, ProxyProv
     dshRouteId: 'proxy-kiro',
     magpieKey: 'kiro',
     backend: 'opencode-plugin',
-    protocol: 'openai-completions',
-    apiPath: '/v1',
+    protocol: 'anthropic-messages',
+    apiPath: '',
     accent: '#9046FF',
-    localSourceHint: 'Magpie · Kiro IDE',
-    descriptionZh: 'AWS Kiro Free / Pro / Pro+ / Power 订阅反代（设备授权 / 桌面端凭证）',
-    descriptionEn: 'AWS Kiro subscription proxy (Free/Pro/Pro+/Power via OAuth or Kiro IDE)',
+    localSourceHint: '网页登录 · Google / GitHub / AWS',
+    descriptionZh: 'AWS Kiro 订阅反代（点击登录直接打开 Kiro 网页授权，支持 Google / GitHub / AWS）',
+    descriptionEn: 'AWS Kiro subscription proxy (direct browser sign-in via Google, GitHub, AWS Builder ID, or IAM)',
     packageName: '@magpie-community/opencode-kiro-auth',
     exportName: 'KiroAuthPlugin',
   },
@@ -241,11 +245,28 @@ export const PROXY_PROVIDER_METADATA: Readonly<Record<ProxyProviderId, ProxyProv
   },
 };
 
+export interface ProxyAuthPromptOption {
+  readonly label: string;
+  readonly value: string;
+  readonly hint?: string;
+}
+
+export interface ProxyAuthPromptInfo {
+  readonly key: string;
+  readonly type: 'text' | 'password' | 'select';
+  readonly message: string;
+  readonly placeholder?: string;
+  readonly options?: readonly ProxyAuthPromptOption[];
+  readonly whenKey?: string;
+  readonly whenValue?: string;
+}
+
 export interface ProxyAuthMethodInfo {
   readonly index: number;
   readonly type: 'oauth' | 'api';
   readonly label: string;
   readonly description?: string;
+  readonly prompts?: readonly ProxyAuthPromptInfo[];
 }
 
 export interface DetectedLocalAuth {
