@@ -156,10 +156,11 @@ export class ModelHubService {
               ? 'oauth'
               : undefined;
 
+        const accountLabel = meta.keyless ? 'Public Free Tier' : extractAccountLabel(auth);
         return {
           meta,
           connected,
-          accountLabel: meta.keyless ? 'Public Free Tier' : extractAccountLabel(auth),
+          ...(accountLabel ? { accountLabel } : {}),
           ...(authKind ? { authKind } : {}),
           syncedToDsh: Boolean(dshRoute),
           syncedModelCount: syncedModels,

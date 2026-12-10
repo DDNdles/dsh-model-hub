@@ -147,17 +147,20 @@ export class ModelHubRpcService extends TypertRemoteService {
   }
 
   @Remote
-  async call(endpoint: string, payload: Payload, _signal: AbortSignal) {
+  async call(endpoint: string, payload: Payload, signal: AbortSignal) {
+    void signal;
     return this.invoke(endpoint, payload);
   }
 
   @Remote
-  async status(payload: Payload, _signal: AbortSignal) {
+  async status(payload: Payload, signal: AbortSignal) {
+    void signal;
     return this.invoke('status', payload);
   }
 
   @Remote
-  async listProxies(payload: Payload, _signal: AbortSignal) {
+  async listProxies(payload: Payload, signal: AbortSignal) {
+    void signal;
     return this.invoke('listProxies', payload);
   }
 }
