@@ -1,0 +1,5 @@
+- id: ui-settings-models
+  disabled: true
+- insert:
+    - id: dsh-model-hub
+      name: dsh-model-hub

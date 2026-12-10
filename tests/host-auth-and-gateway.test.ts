@@ -1,0 +1,111 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ModelHubService } from '../src/host/service.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('ModelHubService local auth import and loopback gateway', () => {
+  it('detects and imports local Magpie and CLI credentials without mutating source files', async () => {
+    const fakeHome = makeTempDir('dmh-home-');
+    const dataDir = makeTempDir('dmh-data-');
+
+    const magpieDir = path.join(fakeHome, '.config', 'magpie');
+    fs.mkdirSync(magpieDir, { recursive: true });
+    const magpieAuthPath = path.join(magpieDir, 'plugin-auth.json');
+    const magpieAuthContent = JSON.stringify({
+      zcode: { type: 'oauth', access: 'tok_zcode_1', email: 'user@z.ai' },
+      'qoder-cn': { type: 'oauth', access: 'tok_qodercn_1', email: 'cn@qoder.cn' },
+      workbuddy: { type: 'oauth', access: 'tok_wb_1', name: 'wb-user' },
+    });
+    fs.writeFileSync(magpieAuthPath, magpieAuthContent, 'utf8');
+
+    const codexDir = path.join(fakeHome, '.codex');
+    fs.mkdirSync(codexDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(codexDir, 'auth.json'),
+      JSON.stringify({ tokens: { access_token: 'tok_codex', refresh_token: 'ref_codex', account_id: 'acc_1' } }),
+      'utf8',
+    );
+
+    const prevCodexHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = codexDir;
+
+    const service = new ModelHubService({}, { dataDir, homeDir: fakeHome, disableGateway: true });
+    try {
+      const detected = service.authStore.detectAllLocalCredentials();
+      expect(detected.zcode?.source).toBe('magpie');
+      expect(detected.qodercn?.source).toBe('magpie');
+      expect(detected.workbuddy?.source).toBe('magpie');
+      expect(detected.codex?.source).toBe('cli');
+
+      const imported = service.importAllLocal();
+      expect(imported.imported).toEqual(expect.arrayContaining(['codex', 'zcode', 'qodercn', 'workbuddy']));
+      expect(service.authStore.getForProvider('zcode')?.email).toBe('user@z.ai');
+      expect(service.authStore.getForProvider('codex')?.access).toBe('tok_codex');
+
+      // Source file untouched
+      expect(fs.readFileSync(magpieAuthPath, 'utf8')).toBe(magpieAuthContent);
+
+      // Sign-out only clears dsh-model-hub's own store
+      service.signOut('zcode');
+      expect(service.authStore.getForProvider('zcode')).toBeUndefined();
+      expect(fs.readFileSync(magpieAuthPath, 'utf8')).toBe(magpieAuthContent);
+    } finally {
+      if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = prevCodexHome;
+      await service.dispose();
+    }
+  });
+
+  it('starts the embedded loopback proxy gateway and serves /health and /p/codex/v1/models', async () => {
+    const fakeHome = makeTempDir('dmh-gw-home-');
+    const dataDir = makeTempDir('dmh-gw-data-');
+    const service = new ModelHubService({}, { dataDir, homeDir: fakeHome, preferredPort: 0 });
+
+    try {
+      const status = await service.ensureGatewayStarted();
+      expect(status.running).toBe(true);
+      expect(status.port).toBeGreaterThan(0);
+
+      const healthRes = await fetch(`${status.baseUrl}/health`);
+      expect(healthRes.status).toBe(200);
+      const health = (await healthRes.json()) as { ok: boolean; plugin: string };
+      expect(health.ok).toBe(true);
+      expect(health.plugin).toBe('dsh-model-hub');
+
+      const modelsRes = await fetch(`${status.baseUrl}/p/codex/v1/models`);
+      expect(modelsRes.status).toBe(200);
+      const modelsPayload = (await modelsRes.json()) as { object: string; data: Array<{ id: string }> };
+      expect(modelsPayload.object).toBe('list');
+      expect(modelsPayload.data.some((m) => m.id === 'gpt-5.3-codex')).toBe(true);
+
+      const built = await service.buildDshRouteProfile('codex', [{ id: 'gpt-5.3-codex' }]);
+      expect(built.routeId).toBe('proxy-codex');
+      expect(built.profile.api).toBe('openai-responses');
+      expect(built.profile.baseURL).toBe(`${status.baseUrl}/p/codex/v1`);
+      const firstModel = (built.profile.models as any[])[0];
+      expect(firstModel.input).toEqual(['text', 'image']);
+      expect(firstModel.reasoningEfforts?.high).toBe('high');
+
+      const notFoundRes = await fetch(`${status.baseUrl}/p/not-a-proxy/v1/models`);
+      expect(notFoundRes.status).toBe(404);
+    } finally {
+      await service.dispose();
+    }
+  });
+});

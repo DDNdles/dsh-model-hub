@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 474" width="1000" height="474">
+  <rect x="0.5" y="0.5" width="999" height="473" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <rect x="20" y="20" width="960" height="434" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+
+  <!-- Header -->
+  <text x="36" y="54" font-family="Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#0F172A">Models & Providers · Redesigned Settings Hub</text>
+  <g transform="translate(604, 34)">
+    <rect width="360" height="32" rx="9" fill="#F1F5F9" stroke="#E2E8F0"/>
+    <rect x="4" y="4" width="114" height="24" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="61" y="20" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">Configured (4)</text>
+    <text x="180" y="20" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11.5" font-weight="500" fill="#3A7BE0">Local Proxies (11)</text>
+    <text x="300" y="20" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11.5" font-weight="500" fill="#475569">+ Add Provider</text>
+  </g>
+
+  <!-- Compact Searchable Model Panel -->
+  <rect x="36" y="84" width="928" height="260" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <rect x="48" y="98" width="440" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="62" y="117" font-family="Inter, 'PingFang SC', sans-serif" font-size="11.5" fill="#94A3B8">Search model ID or name...</text>
+
+  <rect x="500" y="98" width="52" height="30" rx="7" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text x="526" y="117" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#1D4ED8">All</text>
+  <rect x="558" y="98" width="66" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="591" y="117" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11" fill="#475569">Thinking</text>
+  <rect x="630" y="98" width="62" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="661" y="117" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11" fill="#475569">Vision</text>
+
+  <rect x="814" y="98" width="138" height="30" rx="7" fill="#1F5FC9"/>
+  <text x="883" y="117" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="11.5" font-weight="600" fill="#FFFFFF">✨ Auto-Configure All</text>
+
+  <text x="48" y="156" font-family="Inter, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#64748B">COMPACT SCROLLABLE MODEL LIST · ONE-CLICK VISION &amp; THINKING EFFORTS</text>
+  <g transform="translate(36, 172)">
+      <rect width="928" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <text x="14" y="16" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#111827">DeepSeek V4.1 Flash</text>
+      <text x="14" y="30" font-family="ui-monospace, monospace" font-size="10" fill="#6B7280">deepseek-v4.1-flash · 1M · out 128K</text>
+      <rect x="652" y="8" width="58" height="20" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+      <text x="681" y="21.5" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#059669">Vision</text>
+      <rect x="720" y="8" width="144" height="20" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
+      <text x="792" y="21.5" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">low·high·max</text>
+      <rect x="874" y="8" width="40" height="20" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+      <text x="894" y="21.5" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#334155">✨</text>
+    </g>
+  <g transform="translate(36, 214)">
+      <rect width="928" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <text x="14" y="16" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#111827">Claude Sonnet 4.6</text>
+      <text x="14" y="30" font-family="ui-monospace, monospace" font-size="10" fill="#6B7280">claude-sonnet-4-6 · 200K · out 64K</text>
+      <rect x="652" y="8" width="58" height="20" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+      <text x="681" y="21.5" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#059669">Vision</text>
+      <rect x="720" y="8" width="144" height="20" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
+      <text x="792" y="21.5" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">low·med·high·max</text>
+      <rect x="874" y="8" width="40" height="20" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+      <text x="894" y="21.5" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#334155">✨</text>
+    </g>
+  <g transform="translate(36, 256)">
+      <rect width="928" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <text x="14" y="16" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#111827">GPT-5.3 Codex</text>
+      <text x="14" y="30" font-family="ui-monospace, monospace" font-size="10" fill="#6B7280">gpt-5.3-codex · 400K · out 128K</text>
+      <rect x="652" y="8" width="58" height="20" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+      <text x="681" y="21.5" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#059669">Vision</text>
+      <rect x="720" y="8" width="144" height="20" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
+      <text x="792" y="21.5" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">low·med·high·xhigh</text>
+      <rect x="874" y="8" width="40" height="20" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+      <text x="894" y="21.5" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#334155">✨</text>
+    </g>
+  <g transform="translate(36, 298)">
+      <rect width="928" height="36" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <text x="14" y="16" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#111827">Qwen4 Max</text>
+      <text x="14" y="30" font-family="ui-monospace, monospace" font-size="10" fill="#6B7280">qwen4-max · 1M · out 64K</text>
+      <rect x="652" y="8" width="58" height="20" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+      <text x="681" y="21.5" text-anchor="middle" font-family="Inter, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#059669">Vision</text>
+      <rect x="720" y="8" width="144" height="20" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
+      <text x="792" y="21.5" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">low·med·high·xhigh</text>
+      <rect x="874" y="8" width="40" height="20" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+      <text x="894" y="21.5" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#334155">✨</text>
+    </g>
+
+  <!-- Bottom 11 Proxies Strip -->
+  <text x="36" y="362" font-family="Inter, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#334155">11 Local Reverse Proxies (dsh-session-import order)</text>
+  <g transform="translate(36, 374)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Codex</text>
+    </g>
+  <g transform="translate(194, 374)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">ZCode</text>
+    </g>
+  <g transform="translate(352, 374)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Qoder</text>
+    </g>
+  <g transform="translate(510, 374)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Qoder CN</text>
+    </g>
+  <g transform="translate(668, 374)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">WorkBuddy</text>
+    </g>
+  <g transform="translate(826, 374)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">WorkBuddy AI</text>
+    </g>
+  <g transform="translate(36, 414)">
+      <rect width="148" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <circle cx="14" cy="15" r="4" fill="#94A3B8"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Claude Code</text>
+    </g>
+  <g transform="translate(194, 414)">
+      <rect width="148" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <circle cx="14" cy="15" r="4" fill="#94A3B8"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Cursor</text>
+    </g>
+  <g transform="translate(352, 414)">
+      <rect width="148" height="30" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <circle cx="14" cy="15" r="4" fill="#10A37F"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">OpenCode</text>
+    </g>
+  <g transform="translate(510, 414)">
+      <rect width="148" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <circle cx="14" cy="15" r="4" fill="#94A3B8"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Kiro</text>
+    </g>
+  <g transform="translate(668, 414)">
+      <rect width="148" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <circle cx="14" cy="15" r="4" fill="#94A3B8"/>
+      <text x="26" y="19" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">Kimi Code</text>
+    </g>
+</svg>

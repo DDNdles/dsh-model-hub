@@ -1,0 +1,495 @@
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import {
+  autoConfigureModelList,
+  type BatchAutoConfigSummary,
+} from '../core/auto-config.js';
+import {
+  PROXY_PROVIDER_IDS,
+  PROXY_PROVIDER_METADATA,
+  type DiscoveredProxyModel,
+  type DshWireProtocol,
+  type GatewayStatus,
+  type HubPreferences,
+  type ModelDraft,
+  type ProxyAuthSessionView,
+  type ProxyProviderId,
+  type ProxyProviderStatus,
+} from '../core/types.js';
+import { extractAccountLabel, ModelHubAuthStore } from './auth-store.js';
+import { LocalProxyGateway } from './gateway.js';
+import { NativeProxyRuntime } from './native-proxies.js';
+import { OpenCodePluginRuntime } from './opencode-runtime.js';
+
+interface ActiveAuthSession {
+  view: ProxyAuthSessionView;
+  callback?: (code?: string) => Promise<unknown>;
+  cleanup?: () => void;
+  directApiKey?: boolean;
+}
+
+function openExternalUrl(url: string): void {
+  try {
+    if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch {
+    // Non-fatal: the URL is always rendered in the UI for manual click/copy
+  }
+}
+
+export class ModelHubService {
+  readonly authStore: ModelHubAuthStore;
+  readonly opencodeRuntime: OpenCodePluginRuntime;
+  readonly nativeRuntime: NativeProxyRuntime;
+  readonly gateway: LocalProxyGateway;
+
+  private readonly authSessions = new Map<string, ActiveAuthSession>();
+  private readonly lastErrors = new Map<ProxyProviderId, string>();
+
+  constructor(
+    private readonly ctx: any,
+    options: { dataDir: string; homeDir?: string; preferredPort?: number; disableGateway?: boolean },
+  ) {
+    this.authStore = new ModelHubAuthStore({
+      dataDir: options.dataDir,
+      homeDir: options.homeDir,
+    });
+    const prefs = this.authStore.getPreferences();
+    this.opencodeRuntime = new OpenCodePluginRuntime(this.authStore, options.dataDir);
+    this.nativeRuntime = new NativeProxyRuntime(this.authStore);
+    this.gateway = new LocalProxyGateway(
+      this.opencodeRuntime,
+      this.nativeRuntime,
+      options.preferredPort ?? prefs.preferredPort,
+    );
+    if (!options.disableGateway) {
+      void this.gateway.start().catch(() => {
+        // Gateway errors are surfaced via getGatewayStatus()
+      });
+    }
+  }
+
+  async ensureGatewayStarted(): Promise<GatewayStatus> {
+    if (!this.gateway.running) {
+      await this.gateway.start();
+    }
+    return this.getGatewayStatus();
+  }
+
+  async dispose(): Promise<void> {
+    for (const session of this.authSessions.values()) {
+      session.cleanup?.();
+    }
+    this.authSessions.clear();
+    await this.gateway.stop();
+  }
+
+  getGatewayStatus(): GatewayStatus {
+    const magpie = this.authStore.detectMagpieGateway();
+    return {
+      running: this.gateway.running,
+      port: this.gateway.port,
+      baseUrl: this.gateway.baseUrl,
+      magpieDetected: magpie.detected,
+      ...(magpie.baseUrl ? { magpieBaseUrl: magpie.baseUrl } : {}),
+    };
+  }
+
+  getPreferences(): HubPreferences {
+    return this.authStore.getPreferences();
+  }
+
+  updatePreferences(patch: Partial<HubPreferences>): HubPreferences {
+    return this.authStore.updatePreferences(patch);
+  }
+
+  private getConfiguredPiAiProviders(): Record<string, any> {
+    try {
+      const settings = this.ctx?.settings;
+      if (!settings) return {};
+      const described = typeof settings.describe === 'function' ? settings.describe() : undefined;
+      const namespaces = described?.namespaces;
+      const piAi = Array.isArray(namespaces)
+        ? namespaces.find((ns: any) => ns?.namespace === 'llm-pi-ai')
+        : undefined;
+      const resolved = piAi?.resolved ?? piAi?.user;
+      if (resolved && typeof resolved === 'object' && resolved.providers && typeof resolved.providers === 'object') {
+        return resolved.providers as Record<string, any>;
+      }
+    } catch {
+      // ignore if settings service is unavailable
+    }
+    return {};
+  }
+
+  async listProxies(): Promise<{
+    gateway: GatewayStatus;
+    preferences: HubPreferences;
+    proxies: ProxyProviderStatus[];
+  }> {
+    await this.ensureGatewayStarted().catch(() => undefined);
+    const localDetected = this.authStore.detectAllLocalCredentials();
+    const dshProviders = this.getConfiguredPiAiProviders();
+
+    const proxies = await Promise.all(
+      PROXY_PROVIDER_IDS.map(async (id): Promise<ProxyProviderStatus> => {
+        const meta = PROXY_PROVIDER_METADATA[id];
+        const auth = this.authStore.getForProvider(id);
+        const connected = Boolean(meta.keyless || (auth && Object.keys(auth).length > 0));
+        const dshRoute = dshProviders[meta.dshRouteId];
+        const syncedModels = Array.isArray(dshRoute?.models) ? dshRoute.models.length : 0;
+        const methods =
+          meta.backend === 'opencode-plugin'
+            ? await this.opencodeRuntime.getMethods(id)
+            : this.nativeRuntime.getMethods(id);
+
+        const authKind: ProxyProviderStatus['authKind'] = meta.keyless
+          ? 'keyless'
+          : auth?.type === 'api' || typeof auth?.key === 'string'
+            ? 'api'
+            : connected
+              ? 'oauth'
+              : undefined;
+
+        return {
+          meta,
+          connected,
+          accountLabel: meta.keyless ? 'Public Free Tier' : extractAccountLabel(auth),
+          ...(authKind ? { authKind } : {}),
+          syncedToDsh: Boolean(dshRoute),
+          syncedModelCount: syncedModels,
+          ...(localDetected[id] ? { detectedLocal: localDetected[id] } : {}),
+          methods,
+          gatewayUrl: this.gateway.providerBaseUrl(id, meta.apiPath),
+          ...(this.lastErrors.has(id) ? { lastError: this.lastErrors.get(id) } : {}),
+        };
+      }),
+    );
+
+    return {
+      gateway: this.getGatewayStatus(),
+      preferences: this.getPreferences(),
+      proxies,
+    };
+  }
+
+  importLocal(providerId: ProxyProviderId): { ok: boolean; accountLabel?: string; sourceLabel?: string; error?: string } {
+    this.lastErrors.delete(providerId);
+    const res = this.authStore.importLocalCredential(providerId);
+    if (!res.ok && res.error) {
+      this.lastErrors.set(providerId, res.error);
+    }
+    return res;
+  }
+
+  importAllLocal(): { imported: ProxyProviderId[]; skipped: ProxyProviderId[] } {
+    const imported: ProxyProviderId[] = [];
+    const skipped: ProxyProviderId[] = [];
+    for (const id of PROXY_PROVIDER_IDS) {
+      if (PROXY_PROVIDER_METADATA[id].keyless) continue;
+      if (this.authStore.getForProvider(id)) {
+        skipped.push(id);
+        continue;
+      }
+      const res = this.authStore.importLocalCredential(id);
+      if (res.ok) imported.push(id);
+      else skipped.push(id);
+    }
+    return { imported, skipped };
+  }
+
+  saveApiKey(providerId: ProxyProviderId, key: string): { ok: boolean; accountLabel?: string } {
+    const trimmed = key.trim();
+    if (!trimmed) throw new Error('API Key / Token cannot be empty.');
+    this.lastErrors.delete(providerId);
+    this.authStore.setForProvider(providerId, { type: 'api', key: trimmed });
+    return { ok: true, accountLabel: 'API Key' };
+  }
+
+  signOut(providerId: ProxyProviderId): { ok: boolean } {
+    this.lastErrors.delete(providerId);
+    this.authStore.removeForProvider(providerId);
+    return { ok: true };
+  }
+
+  async startAuth(
+    providerId: ProxyProviderId,
+    methodIndex = 0,
+    options?: { openBrowser?: boolean; apiKey?: string },
+  ): Promise<ProxyAuthSessionView> {
+    const meta = PROXY_PROVIDER_METADATA[providerId];
+    this.lastErrors.delete(providerId);
+
+    if (options?.apiKey && options.apiKey.trim().length > 0) {
+      this.saveApiKey(providerId, options.apiKey);
+      return {
+        sessionId: crypto.randomUUID(),
+        providerId,
+        methodIndex,
+        methodLabel: 'API Key',
+        status: 'completed',
+        accountLabel: 'API Key',
+      };
+    }
+
+    const sessionId = crypto.randomUUID();
+    const methods =
+      meta.backend === 'opencode-plugin'
+        ? await this.opencodeRuntime.getMethods(providerId)
+        : this.nativeRuntime.getMethods(providerId);
+    const methodLabel = methods[methodIndex]?.label ?? 'Sign In';
+
+    if (meta.backend === 'native') {
+      const started = await this.nativeRuntime.startMethod(providerId, methodIndex);
+      if (started.directApiKey) {
+        const view: ProxyAuthSessionView = {
+          sessionId,
+          providerId,
+          methodIndex,
+          methodLabel,
+          status: 'awaiting_code',
+          instructions: '请粘贴该服务的 API Key 或 OAuth 访问令牌。',
+        };
+        this.authSessions.set(sessionId, { view, directApiKey: true });
+        return view;
+      }
+
+      const view: ProxyAuthSessionView = {
+        sessionId,
+        providerId,
+        methodIndex,
+        methodLabel,
+        status: started.method === 'code' ? 'awaiting_code' : 'pending',
+        ...(started.url ? { url: started.url } : {}),
+        ...(started.instructions ? { instructions: started.instructions } : {}),
+        ...(started.userCode ? { userCode: started.userCode } : {}),
+      };
+      const active: ActiveAuthSession = {
+        view,
+        callback: started.callback,
+        cleanup: started.cleanup,
+      };
+      this.authSessions.set(sessionId, active);
+
+      if (started.url && options?.openBrowser !== false) {
+        openExternalUrl(started.url);
+      }
+
+      if (started.method === 'auto' && started.callback) {
+        void started
+          .callback()
+          .then((result) => {
+            if (result.ok) {
+              active.view = {
+                ...active.view,
+                status: 'completed',
+                ...(result.accountLabel ? { accountLabel: result.accountLabel } : {}),
+              };
+            } else {
+              active.view = {
+                ...active.view,
+                status: 'failed',
+                error: result.error || 'Authorization failed.',
+              };
+            }
+          })
+          .catch((err) => {
+            active.view = {
+              ...active.view,
+              status: 'failed',
+              error: err instanceof Error ? err.message : String(err),
+            };
+          });
+      }
+
+      return view;
+    }
+
+    // OpenCode plugin-backed provider
+    const started = await this.opencodeRuntime.startMethod(providerId, methodIndex);
+    if (started.directApiKey) {
+      const view: ProxyAuthSessionView = {
+        sessionId,
+        providerId,
+        methodIndex,
+        methodLabel,
+        status: 'awaiting_code',
+        instructions: '请输入 API Key / 授权令牌并提交。',
+      };
+      this.authSessions.set(sessionId, { view, directApiKey: true });
+      return view;
+    }
+
+    const view: ProxyAuthSessionView = {
+      sessionId,
+      providerId,
+      methodIndex,
+      methodLabel,
+      status: started.method === 'code' ? 'awaiting_code' : 'pending',
+      ...(started.url ? { url: started.url } : {}),
+      ...(started.instructions ? { instructions: started.instructions } : {}),
+    };
+    const active: ActiveAuthSession = {
+      view,
+      callback: started.callback,
+    };
+    this.authSessions.set(sessionId, active);
+
+    if (started.url && options?.openBrowser !== false) {
+      openExternalUrl(started.url);
+    }
+
+    if (started.method === 'auto' && started.callback) {
+      void started
+        .callback()
+        .then((res: any) => {
+          if (res?.type === 'failed') {
+            active.view = {
+              ...active.view,
+              status: 'failed',
+              error: res.message || res.error || 'Sign-in failed.',
+            };
+            return;
+          }
+          if (res && typeof res === 'object' && (res.access || res.refresh || res.key)) {
+            this.authStore.setForProvider(providerId, {
+              type: res.key ? 'api' : 'oauth',
+              ...res,
+            });
+          }
+          const stored = this.authStore.getForProvider(providerId);
+          active.view = {
+            ...active.view,
+            status: 'completed',
+            accountLabel: extractAccountLabel(stored),
+          };
+        })
+        .catch((err) => {
+          active.view = {
+            ...active.view,
+            status: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+          };
+        });
+    }
+
+    return view;
+  }
+
+  getAuthSession(sessionId: string): ProxyAuthSessionView | undefined {
+    return this.authSessions.get(sessionId)?.view;
+  }
+
+  async submitAuthCode(sessionId: string, code: string): Promise<ProxyAuthSessionView> {
+    const active = this.authSessions.get(sessionId);
+    if (!active) throw new Error(`Auth session "${sessionId}" not found.`);
+
+    if (active.directApiKey) {
+      const saved = this.saveApiKey(active.view.providerId, code);
+      active.view = {
+        ...active.view,
+        status: 'completed',
+        accountLabel: saved.accountLabel,
+      };
+      return active.view;
+    }
+
+    if (!active.callback) {
+      throw new Error('This auth session does not accept a manual code.');
+    }
+
+    const res = (await active.callback(code)) as Record<string, unknown> | undefined;
+    if (res?.ok === false || res?.type === 'failed') {
+      active.view = {
+        ...active.view,
+        status: 'failed',
+        error: String(res.error || res.message || 'Verification failed.'),
+      };
+      return active.view;
+    }
+
+    if (res && (res.access || res.refresh || res.key)) {
+      this.authStore.setForProvider(active.view.providerId, {
+        type: res.key ? 'api' : 'oauth',
+        ...res,
+      });
+    }
+    const stored = this.authStore.getForProvider(active.view.providerId);
+    active.view = {
+      ...active.view,
+      status: 'completed',
+      accountLabel: typeof res?.accountLabel === 'string' ? res.accountLabel : extractAccountLabel(stored),
+    };
+    return active.view;
+  }
+
+  cancelAuth(sessionId: string): { ok: boolean } {
+    const active = this.authSessions.get(sessionId);
+    if (active) {
+      active.cleanup?.();
+      active.view = { ...active.view, status: 'cancelled' };
+      this.authSessions.delete(sessionId);
+    }
+    return { ok: true };
+  }
+
+  async discoverProxyModels(
+    providerId: ProxyProviderId,
+    autoConfigure?: boolean,
+  ): Promise<DiscoveredProxyModel[]> {
+    const useAuto = autoConfigure ?? this.getPreferences().autoConfigureOnImport;
+    this.lastErrors.delete(providerId);
+    try {
+      const meta = PROXY_PROVIDER_METADATA[providerId];
+      if (meta.backend === 'opencode-plugin') {
+        return await this.opencodeRuntime.discoverModels(providerId, useAuto);
+      }
+      return await this.nativeRuntime.discoverModels(providerId, useAuto);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.lastErrors.set(providerId, msg);
+      throw err;
+    }
+  }
+
+  /**
+   * Build a clean DSH `llm-pi-ai` provider profile object ready to be saved via
+   * `remote.settings.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', routeId], value }])`.
+   */
+  async buildDshRouteProfile(
+    providerId: ProxyProviderId,
+    selectedModels: readonly ModelDraft[],
+    displayNameOverride?: string,
+  ): Promise<{ routeId: string; profile: Record<string, unknown> }> {
+    await this.ensureGatewayStarted();
+    const meta = PROXY_PROVIDER_METADATA[providerId];
+    const baseURL = this.gateway.providerBaseUrl(providerId, meta.apiPath);
+    const autoSummary = this.getPreferences().autoConfigureOnImport
+      ? autoConfigureModelList(selectedModels, meta.protocol, this.authStore.getLocalModelHints(), false)
+      : { models: [...selectedModels] };
+
+    return {
+      routeId: meta.dshRouteId,
+      profile: {
+        displayName: displayNameOverride?.trim() || `${meta.shortName} · 反代`,
+        api: meta.protocol,
+        baseURL,
+        streamIdleTimeoutMs: 600_000,
+        models: autoSummary.models,
+      },
+    };
+  }
+
+  autoConfigureModels(
+    models: readonly ModelDraft[],
+    protocol?: DshWireProtocol,
+    overwrite = false,
+  ): BatchAutoConfigSummary {
+    return autoConfigureModelList(models, protocol, this.authStore.getLocalModelHints(), overwrite);
+  }
+}
