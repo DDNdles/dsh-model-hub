@@ -31,6 +31,7 @@ import {
 import { ModelRowCompact } from './ModelRowCompact.js';
 import { ProxyHubPanel } from './ProxyHubPanel.js';
 import { ProxyLogo } from './proxy-logos.js';
+import { loadModelCatalog } from './model-catalog.js';
 import { rpc } from './rpc.js';
 
 type ActiveTab = 'configured' | 'proxies' | 'add';
@@ -168,9 +169,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
           ? ctx.remote.llm.listConfigurableProviders()
           : Promise.resolve({ ok: true, value: [] }),
         ctx.remote.settings?.describe ? ctx.remote.settings.describe() : Promise.resolve({ ok: false }),
-        ctx.remote.session?.modelCatalog
-          ? ctx.remote.session.modelCatalog().catch(() => ({ ok: false }))
-          : Promise.resolve({ ok: false }),
+        loadModelCatalog(ctx),
       ]);
 
       const registered: any[] = registeredRes?.ok ? registeredRes.value ?? [] : [];
