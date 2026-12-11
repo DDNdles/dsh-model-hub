@@ -48,7 +48,7 @@
 
 | Layer | Core Components | Responsibility |
 | --- | --- | --- |
-| **Auto-Config & Curated Catalog** | `src/core/auto-config.ts` + `curated-providers.ts` + `types.ts` | Curated 10 popular official providers (30+ more collapsed & searchable), 11 reverse-proxy definitions in `dsh-session-import` order, and automatic thinking/vision/capacity/compat inference across DeepSeek, GPT-5/6, Codex, Claude 4, Gemini 2.5/3, Qwen, GLM, MiniMax, and Kimi |
+| **Auto-Config & Protocol Support** | `src/core/auto-config.ts` + `types.ts` | 11 reverse-proxy definitions in `dsh-session-import` order, and automatic thinking/vision/capacity/compat inference across DeepSeek, GPT-5/6, Codex, Claude 4, Gemini 2.5/3, Qwen, GLM, MiniMax, and Kimi |
 | **Dual Reverse-Proxy Runtime** | `src/host/opencode-runtime.ts` + `native-proxies.ts` | Pure Node.js 24 runtime hosting all 6 zero-dep `@magpie-community/opencode-*-auth` packages plus native OAuth PKCE / device-code proxy handlers for Codex, Claude Code, and Kimi Code |
 | **Embedded Loopback Gateway** | `src/host/gateway.ts` + `auth-store.ts` | Local `127.0.0.1` streaming reverse-proxy gateway (`3497` with automatic fallback), `/v1/models` discovery, and read-only local credential detection/import from Magpie and local CLIs |
 | **Refactored Native UI** | `src/client/ModelsHubSection.tsx` + `ProxyHubPanel.tsx` + `ModelRowCompact.tsx` | Built on `@deepseek-ai/dsh-client-ui-primitives` with `Configured / Local Proxies (11) / Add Provider` tabs, compact searchable rows, one-click vision chips, and quick thinking-effort presets |
