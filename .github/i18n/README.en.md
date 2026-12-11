@@ -34,7 +34,7 @@
 </p>
 </div>
 
-**Redesigned Models settings hub and 11-provider reverse-proxy importer for DeepSeek Harness (DSH).** Replaces the default Models settings page cleanly via `cordis.patch.yml` using official `@deepseek-ai/dsh-client-ui-primitives` components—bringing curated popular providers, a compact searchable model list, one-click vision & thinking-effort auto-configuration, and **11 built-in Magpie reverse proxies** ordered identically to [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import).
+**Redesigned Models settings hub and 11-provider reverse-proxy importer for DeepSeek Harness (DSH).** Replaces the default Models settings page cleanly via `cordis.patch.yml` using official `@deepseek-ai/dsh-client-ui-primitives` components—with custom compatible providers, a compact searchable model list, one-click vision & thinking-effort auto-configuration, and **11 built-in Magpie reverse proxies** ordered identically to [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import).
 
 <p align="center">
   <img alt="Model Hub UI preview" src="../../docs/preview.svg" width="100%" />
@@ -48,7 +48,7 @@
 
 | Layer | Core Components | Responsibility |
 | --- | --- | --- |
-| **Auto-Config & Curated Catalog** | `src/core/auto-config.ts` + `curated-providers.ts` + `types.ts` | Curated 10 popular official providers (30+ more collapsed & searchable), 11 reverse-proxy definitions in `dsh-session-import` order, and automatic thinking/vision/capacity/compat inference across DeepSeek, GPT-5/6, Codex, Claude 4, Gemini 2.5/3, Qwen, GLM, MiniMax, and Kimi |
+| **Auto-Config & Protocol Support** | `src/core/auto-config.ts` + `types.ts` | 11 reverse-proxy definitions in `dsh-session-import` order, and automatic thinking/vision/capacity/compat inference across DeepSeek, GPT-5/6, Codex, Claude 4, Gemini 2.5/3, Qwen, GLM, MiniMax, and Kimi |
 | **Dual Reverse-Proxy Runtime** | `src/host/opencode-runtime.ts` + `native-proxies.ts` | Pure Node.js 24 runtime hosting all 6 zero-dep `@magpie-community/opencode-*-auth` packages plus native OAuth PKCE / device-code proxy handlers for Codex, Claude Code, and Kimi Code |
 | **Embedded Loopback Gateway** | `src/host/gateway.ts` + `auth-store.ts` | Local `127.0.0.1` streaming reverse-proxy gateway (`3497` with automatic fallback), `/v1/models` discovery, and read-only local credential detection/import from Magpie and local CLIs |
 | **Refactored Native UI** | `src/client/ModelsHubSection.tsx` + `ProxyHubPanel.tsx` + `ModelRowCompact.tsx` | Built on `@deepseek-ai/dsh-client-ui-primitives` with `Configured / Local Proxies (11) / Add Provider` tabs, compact searchable rows, one-click vision chips, and quick thinking-effort presets |
@@ -78,7 +78,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **Option 1: CLI / Web profile**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.9.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.10.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -87,7 +87,7 @@ node scripts/verify-profile.mjs --profile web
 Choose the `.tgz` in **Settings → Plugins → Install from file**, or install via the bundled CLI after closing Desktop:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.9.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.10.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
@@ -97,7 +97,7 @@ node scripts/verify-profile.mjs --profile desktop
 
 | Capability / Fix | Location | Details |
 | --- | --- | --- |
-| **Curated Official Provider Grid** | Settings → Models → Add Provider | Replaces the 40+ native `<select>` with 10 popular brand tiles, a collapsible searchable extended catalog, and a dedicated Custom Compatible form |
+| **Custom Compatible Providers** | Settings → Models → Add Provider | Configure a route ID, display name, protocol, Base URL, and API key |
 | **Compact Searchable Model List** | Settings → Models → Manage | Bounded `320px` scrollable table with live search, `All / Reasoning / Vision` filter chips, and single-row expansion |
 | **One-Click Vision & Thinking Presets** | Model Row & Detail Drawer | Toggle image input in one click; pick thinking presets (`Off / Standard / Extended / Full / DeepSeek / Claude / Gemini`) or toggle level chips with automatic protocol compliance |
 | **Automatic Thinking & Vision Config** | Discovery, Sync & Batch Button | Infers `reasoningEfforts`, `input: ['text', 'image']`, `contextWindow`, and `compat` automatically on import or via one-click **Auto-Configure All** |
@@ -116,7 +116,7 @@ All synced routes write standard `llm-pi-ai.providers.<route>` entries so every 
 ```text
 dsh-model-hub/
 ├── src/
-│   ├── core/                     # Domain engine: 11 proxy definitions, curated official providers, smart thinking/vision auto-config
+│   ├── core/                     # Domain engine: 11 proxy definitions, smart thinking/vision auto-config
 │   ├── host/                     # Cordis host entry, OpenCode auth runtime, Codex/Claude/Kimi native proxies, loopback gateway & RPC
 │   └── client/                   # Refactored Models page built with @deepseek-ai/dsh-client-ui-primitives & 11 official brand SVGs
 ├── locale/                       # 8 DSH UI locales (zh / en / ja / de / es / fr / pt / ru)

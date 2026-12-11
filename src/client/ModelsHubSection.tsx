@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Checkbox,
+  IconChevronDownOutlineRegular,
   IconPlusOutlineRegular,
   IconSearchOutlineRegular,
   IconTrashOutlineRegular,
   Input,
+  Menu,
   Modal,
   Switch,
 } from './ui-primitives.js';
@@ -15,9 +17,6 @@ import {
   formatTokenCapacity,
   type BatchAutoConfigSummary,
 } from '../core/auto-config.js';
-import {
-  getCuratedOfficialProvider,
-} from '../core/curated-providers.js';
 import {
   PROXY_PROVIDER_IDS,
   PROXY_PROVIDER_METADATA,
@@ -136,12 +135,8 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const [deleteRow, setDeleteRow] = useState<DirectoryRow | undefined>();
   const [deleting, setDeleting] = useState(false);
 
-  // Add Official / Custom provider state (Pain Point #1)
-  const [addSubTab, setAddSubTab] = useState<'curated' | 'custom'>('curated');
-  const [extendedSearch, setExtendedSearch] = useState('');
-  const [selectedOfficialId, setSelectedOfficialId] = useState<string>('');
-  const [officialApiKey, setOfficialApiKey] = useState('');
-  const [officialBaseURL, setOfficialBaseURL] = useState('');
+  // Custom provider form state
+  const [protocolMenuOpen, setProtocolMenuOpen] = useState(false);
   const [customRouteId, setCustomRouteId] = useState('');
   const [customDisplayName, setCustomDisplayName] = useState('');
   const [customProtocol, setCustomProtocol] = useState<DshWireProtocol>('openai-completions');
@@ -423,12 +418,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       return ai - bi;
     });
   }, [rows, providerOrder]);
-  const unconfiguredRows = useMemo(
-    () => rows.filter((r) => !r.configured && r.settingsNs && r.provider !== 'deepseek-account'),
-    [rows],
-  );
-  const officialCatalog = unconfiguredRows;
-
   const openProviderEditor = (row: DirectoryRow) => {
     if (expandedProvider === row.provider) {
       setExpandedProvider(undefined);
@@ -640,46 +629,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     await loadSnapshot();
   };
 
-  const handleAddOfficialProvider = async () => {
-    const targetRow = unconfiguredRows.find((r) => r.provider === selectedOfficialId);
-    const curatedPreset = getCuratedOfficialProvider(selectedOfficialId);
-    const routeId = targetRow?.provider ?? selectedOfficialId;
-    if (!routeId) return;
-    setAddingProvider(true);
-    let newlyCreatedCredential: string | undefined;
-    try {
-      const keyRef = deriveKeyRef(routeId);
-      if (officialApiKey.trim() && ctx.remote.credentials?.set) {
-        const credRes = await ctx.remote.credentials.set(keyRef, officialApiKey.trim());
-        if (!credRes?.ok) throw new Error(credRes?.error?.message || 'Failed to save API key.');
-        newlyCreatedCredential = keyRef;
-      }
-      const profile: Record<string, unknown> = {
-        displayName: targetRow?.displayName ?? curatedPreset?.label ?? routeId,
-        ...(officialApiKey.trim() ? { apiKeyEnv: keyRef } : {}),
-        ...(officialBaseURL.trim() ? { baseURL: officialBaseURL.trim() } : {}),
-      };
-      const res = await ctx.remote.settings.mutate(
-        targetRow?.settingsNs || 'llm-pi-ai',
-        [{ op: 'set', path: [...(targetRow?.settingsPath?.length ? targetRow.settingsPath : ['providers', routeId])], value: profile }],
-        targetRow?.settingsNs === 'llm-pi-ai' ? piAiRevision : undefined,
-      );
-      if (!res?.ok) throw new Error(res?.error?.message || 'Failed to add provider.');
-      setOfficialApiKey('');
-      setOfficialBaseURL('');
-      showToast(t('messages.addedProvider').replace('{name}', String(profile.displayName)));
-      setTab('configured');
-      await loadSnapshot();
-    } catch (err) {
-      if (newlyCreatedCredential && ctx.remote.credentials?.unset) {
-        await ctx.remote.credentials.unset(newlyCreatedCredential).catch(() => undefined);
-      }
-      showToast(err instanceof Error ? err.message : String(err), true);
-    } finally {
-      setAddingProvider(false);
-    }
-  };
-
   const handleAddCustomProvider = async () => {
     const routeId = customRouteId.trim().toLowerCase().replace(/[^a-z0-9-_]+/g, '-');
     if (!routeId || !customBaseURL.trim()) {
@@ -744,14 +693,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       return true;
     });
   }, [draftModels, modelSearch, modelFilter]);
-
-  const filteredExtended = useMemo(() => {
-    const q = extendedSearch.trim().toLowerCase();
-    if (!q) return officialCatalog;
-    return officialCatalog.filter(
-      (r) => r.provider.toLowerCase().includes(q) || r.displayName.toLowerCase().includes(q),
-    );
-  }, [officialCatalog, extendedSearch]);
 
   const activeExpandedRow = configuredRows.find((r) => r.provider === expandedProvider);
 
@@ -1144,165 +1085,90 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         />
       ) : null}
 
-      {/* TAB 3: OFFICIAL CATALOG & CUSTOM ROUTE */}
+      {/* TAB 3: CUSTOM ROUTE */}
       {tab === 'add' ? (
         <div className="dmh-provider-list">
-          <div className="dmh-row-between">
-            <div className="dmh-filter-pills">
-              <button
-                type="button"
-                className={`dmh-chip ${addSubTab === 'curated' ? 'dmh-chip--on' : ''}`}
-                onClick={() => setAddSubTab('curated')}
-              >
-                {t('add.curatedTab')}
-              </button>
-              <button
-                type="button"
-                className={`dmh-chip ${addSubTab === 'custom' ? 'dmh-chip--on' : ''}`}
-                onClick={() => setAddSubTab('custom')}
-              >
-                {t('add.customTab')}
-              </button>
+          <div className="dmh-card">
+            <div className="dmh-card-body">
+              <div className="dmh-form-grid">
+                <label className="dmh-field">
+                  <span className="dmh-label">{t('add.customId')}</span>
+                  <Input
+                    value={customRouteId}
+                    placeholder="my-gateway"
+                    disabled={!writable}
+                    onChange={(e) => setCustomRouteId(e.target.value)}
+                  />
+                </label>
+                <label className="dmh-field">
+                  <span className="dmh-label">{t('form.displayName')}</span>
+                  <Input
+                    value={customDisplayName}
+                    placeholder="My Custom Gateway"
+                    disabled={!writable}
+                    onChange={(e) => setCustomDisplayName(e.target.value)}
+                  />
+                </label>
+                <label className="dmh-field">
+                  <span className="dmh-label">{t('form.protocol')}</span>
+                  <Menu
+                    open={protocolMenuOpen}
+                    anchor={
+                      <Button
+                        variant="outline"
+                        className="dmh-protocol-trigger"
+                        disabled={!writable}
+                        aria-haspopup="menu"
+                        aria-expanded={protocolMenuOpen}
+                        onClick={() => setProtocolMenuOpen((open) => !open)}
+                      >
+                        <span>{SUPPORTED_PROTOCOLS.find((p) => p.id === customProtocol)?.label}</span>
+                        <IconChevronDownOutlineRegular size={14} />
+                      </Button>
+                    }
+                    items={SUPPORTED_PROTOCOLS.map((p) => ({ id: p.id, label: p.label }))}
+                    selectedId={customProtocol}
+                    selection="check"
+                    onSelect={(id) => {
+                      setCustomProtocol(id as DshWireProtocol);
+                      setProtocolMenuOpen(false);
+                    }}
+                    onClose={() => setProtocolMenuOpen(false)}
+                    minWidthFromAnchor
+                  />
+                </label>
+                <label className="dmh-field">
+                  <span className="dmh-label">{t('form.baseURL')}</span>
+                  <Input
+                    value={customBaseURL}
+                    placeholder="https://api.example.com/v1"
+                    disabled={!writable}
+                    onChange={(e) => setCustomBaseURL(e.target.value)}
+                  />
+                </label>
+                <label className="dmh-field">
+                  <span className="dmh-label">{t('form.apiKey')}</span>
+                  <Input
+                    type="password"
+                    value={customApiKey}
+                    placeholder="sk-..."
+                    disabled={!writable}
+                    onChange={(e) => setCustomApiKey(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="dmh-row-between">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!writable || addingProvider}
+                  onClick={() => void handleAddCustomProvider()}
+                >
+                  {addingProvider ? t('actions.saving') : t('add.createCustom')}
+                </Button>
+              </div>
             </div>
           </div>
-
-          {addSubTab === 'curated' ? (
-            <>
-              <div className="dmh-card">
-                <div className="dmh-card-body">
-                  <Input
-                    icon={<IconSearchOutlineRegular size={14} />}
-                    value={extendedSearch}
-                    placeholder={t('add.searchMorePlaceholder')}
-                    onChange={(e) => setExtendedSearch(e.target.value)}
-                  />
-                  <div className="dmh-preset-bar">
-                    {filteredExtended.map((entry) => (
-                      <button
-                        key={entry.provider}
-                        type="button"
-                        className={`dmh-chip ${selectedOfficialId === entry.provider ? 'dmh-chip--on' : ''}`}
-                        onClick={() => {
-                          setSelectedOfficialId(entry.provider);
-                          setOfficialBaseURL(entry.defaultBaseURL ?? '');
-                        }}
-                      >
-                        {entry.displayName}
-                      </button>
-                    ))}
-                    {filteredExtended.length === 0 ? (
-                      <p className="dmh-muted">{t('models.noMatches')}</p>
-                    ) : null}
-                  </div>
-                  <div className="dmh-form-grid">
-                    <label className="dmh-field">
-                      <span className="dmh-label">{t('form.selectedProvider')}</span>
-                      <Input value={selectedOfficialId} disabled />
-                    </label>
-                    <label className="dmh-field">
-                      <span className="dmh-label">{t('form.apiKey')}</span>
-                      <Input
-                        type="password"
-                        value={officialApiKey}
-                        placeholder="sk-..."
-                        disabled={!writable}
-                        onChange={(e) => setOfficialApiKey(e.target.value)}
-                      />
-                    </label>
-                    <label className="dmh-field">
-                      <span className="dmh-label">{t('form.baseURLOptional')}</span>
-                      <Input
-                        value={officialBaseURL}
-                        placeholder="https://..."
-                        disabled={!writable}
-                        onChange={(e) => setOfficialBaseURL(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                  <div className="dmh-row-between">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={!writable || addingProvider || !selectedOfficialId}
-                      onClick={() => void handleAddOfficialProvider()}
-                    >
-                      {addingProvider ? t('actions.saving') : t('add.confirmAdd')}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="dmh-card">
-              <div className="dmh-card-body">
-                <div className="dmh-form-grid">
-                  <label className="dmh-field">
-                    <span className="dmh-label">{t('add.customId')}</span>
-                    <Input
-                      value={customRouteId}
-                      placeholder="my-gateway"
-                      disabled={!writable}
-                      onChange={(e) => setCustomRouteId(e.target.value)}
-                    />
-                  </label>
-                  <label className="dmh-field">
-                    <span className="dmh-label">{t('form.displayName')}</span>
-                    <Input
-                      value={customDisplayName}
-                      placeholder="My Custom Gateway"
-                      disabled={!writable}
-                      onChange={(e) => setCustomDisplayName(e.target.value)}
-                    />
-                  </label>
-                  <label className="dmh-field">
-                    <span className="dmh-label">{t('form.protocol')}</span>
-                    <select
-                      className="dmh-select"
-                      value={customProtocol}
-                      disabled={!writable}
-                      onChange={(e) => setCustomProtocol(e.target.value as DshWireProtocol)}
-                    >
-                      {SUPPORTED_PROTOCOLS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="dmh-field">
-                    <span className="dmh-label">{t('form.baseURL')}</span>
-                    <Input
-                      value={customBaseURL}
-                      placeholder="https://api.example.com/v1"
-                      disabled={!writable}
-                      onChange={(e) => setCustomBaseURL(e.target.value)}
-                    />
-                  </label>
-                  <label className="dmh-field">
-                    <span className="dmh-label">{t('form.apiKey')}</span>
-                    <Input
-                      type="password"
-                      value={customApiKey}
-                      placeholder="sk-..."
-                      disabled={!writable}
-                      onChange={(e) => setCustomApiKey(e.target.value)}
-                    />
-                  </label>
-                </div>
-                <div className="dmh-row-between">
-                  <span className="dmh-muted">{t('add.customAutoHint')}</span>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={!writable || addingProvider}
-                    onClick={() => void handleAddCustomProvider()}
-                  >
-                    {addingProvider ? t('actions.saving') : t('add.createCustom')}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       ) : null}
 

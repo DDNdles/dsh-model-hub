@@ -73,7 +73,6 @@
     "hideWire": "Hide Wire Values"
   },
   "add": {
-    "curatedTab": "Official Provider Catalog",
     "customTab": "Custom Compatible",
     "goProxiesHint": "Using subscription proxies? Go to Local Proxies →",
     "showMore": "Show full catalog ({count})",
@@ -82,7 +81,6 @@
     "confirmAdd": "Add Provider",
     "customId": "Route ID (slug)",
     "customRequired": "Please enter both a Route ID and Base URL.",
-    "customAutoHint": "After creating, discover models under Configured with automatic thinking & vision detection.",
     "createCustom": "Create Custom Provider"
   },
   "proxy": {

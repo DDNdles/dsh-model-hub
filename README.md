@@ -34,7 +34,7 @@
 </p>
 </div>
 
-面向 **DeepSeek Harness (DSH)** 的**模型选择重构与反代导入中心插件**。通过 `cordis.patch.yml` 接管原生「设置 → 模型」页并适配官方 `@deepseek-ai/dsh-client-ui-primitives` 组件，支持供应商拖动排序、协议标识和可搜索官方目录，并内置 **11 个 Magpie 同款本地反代**（严格按 [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import) 顺序排列），支持复用本机 Magpie / CLI 现有登录态或直接独立登录。
+面向 **DeepSeek Harness (DSH)** 的**模型选择重构与反代导入中心插件**。通过 `cordis.patch.yml` 接管原生「设置 → 模型」页并适配官方 `@deepseek-ai/dsh-client-ui-primitives` 组件，支持供应商拖动排序、官方协议菜单和自定义兼容接口，并内置 **11 个 Magpie 同款本地反代**（严格按 [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import) 顺序排列），支持复用本机 Magpie / CLI 现有登录态或直接独立登录。
 
 <p align="center">
   <img alt="模型中心与反代导入界面预览" src="docs/preview.zh.svg" width="100%" />
@@ -48,7 +48,7 @@
 
 | 层级 | 核心组件 | 职责说明 |
 | --- | --- | --- |
-| **智能能力引擎与供应商目录** | `src/core/auto-config.ts` + `curated-providers.ts` + `types.ts` | 可搜索官方供应商目录、11 路反代元数据（严格对齐 `dsh-session-import` 顺序），以及覆盖 DeepSeek / GPT-5·6 / Codex / Claude 4 / Gemini 2.5·3 / Qwen / GLM / MiniMax / Kimi 的思考强度、多模态与协议 `compat` 自动推理引擎 |
+| **智能能力引擎与协议适配** | `src/core/auto-config.ts` + `types.ts` | 11 路反代元数据（严格对齐 `dsh-session-import` 顺序），以及覆盖 DeepSeek / GPT-5·6 / Codex / Claude 4 / Gemini 2.5·3 / Qwen / GLM / MiniMax / Kimi 的思考强度、多模态与协议 `compat` 自动推理引擎 |
 | **双栈反代运行时** | `src/host/opencode-runtime.ts` + `native-proxies.ts` | 纯 Node.js 24 运行时直接驱动 6 个 `@magpie-community/opencode-*-auth` 零依赖插件（覆盖 ZCode、Qoder、Qoder CN、WorkBuddy、WorkBuddy AI、Cursor、OpenCode、Kiro），并原生实现 Codex、Claude Code、Kimi Code 的 OAuth PKCE / 设备码登录、令牌自动续期与请求代理 |
 | **嵌入式本地网关与凭证库** | `src/host/gateway.ts` + `auth-store.ts` | 仅监听 `127.0.0.1` 的轻量流式反代网关（默认 `3497`，冲突自动回退），原生支持 SSE 流透传与 `/v1/models` 发现；自动只读扫描 Magpie / Codex / Claude Code / Kimi CLI 登录态，一键导入至插件独立凭证库 |
 | **原生重构设置页** | `src/client/ModelsHubSection.tsx` + `ProxyHubPanel.tsx` + `ModelRowCompact.tsx` | 复用 `@deepseek-ai/dsh-client-ui-primitives` 重构「设置 → 模型」，提供「已配置 / 本地反代 (11) / 添加供应商」三栏体验、限高可搜索紧凑模型表、单行一键视觉开关与快捷思考强度预设 |
@@ -67,7 +67,7 @@
 
 ### 安装插件
 
-可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.9`：
+可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.10`：
 
 ```bash
 git clone https://github.com/DDNdles/dsh-model-hub.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **方式一：CLI / Web profile 安装**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.9.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.10.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,7 +89,7 @@ node scripts/verify-profile.mjs --profile web
 在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.9.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.10.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
@@ -99,7 +99,7 @@ node scripts/verify-profile.mjs --profile desktop
 
 1. 在 **已配置** 页点击任意供应商「管理模型」，通过搜索框与「全部 / 支持思考 / 多模态」快速定位模型，单行一键切换视觉、点击预设或档位配置思考强度，或点击 **✨ 一键智能配置** 自动补全全部模型。
 2. 在 **本地反代** 页可直接「一键导入全部本机登录」或单独登录任意反代，再点击「同步模型」将其写入 DSH `llm-pi-ai` 配置（自动补全思考强度、视觉输入与上下文窗口）。
-3. 在 **添加供应商** 页搜索官方接口目录，或创建自定义兼容接口。
+3. 在 **添加供应商** 页创建自定义兼容接口，并选择对应的官方协议。
 
 <img alt="03" src=".github/assets/route-03.svg" width="100%" />
 
@@ -107,7 +107,7 @@ node scripts/verify-profile.mjs --profile desktop
 
 | 原有痛点 / 能力 | 位置 | 解决方式与特性说明 |
 | --- | --- | --- |
-| **可搜索官方供应商目录** | 设置 → 模型 → 添加供应商 | 搜索 DSH 可配置的官方接口，并支持自定义兼容协议 |
+| **自定义兼容接口** | 设置 → 模型 → 添加供应商 | 设置路由 ID、显示名称、协议、Base URL 与 API Key |
 | **紧凑可搜索模型列表** | 设置 → 模型 → 管理模型 | 限高滚动容器（`320px`）+ 实时搜索 +「全部 / 支持思考 / 多模态」筛选，40px 单行高密度呈现，点击单模型按需展开详情抽屉 |
 | **一键思考强度与多模态** | 模型单行 & 详情抽屉 | 单行直接点击「视觉 / 纯文本」芯片切换图片输入；思考强度支持快捷预设（关闭 / 标准 / 扩展 / 旗舰 / DeepSeek / Claude / Gemini）与逐档位芯片勾选，自动遵守 Gemini 等协议约束 |
 | **自动推理思考与多模态** | 导入同步 & 一键补全按钮 | 融合上游元数据、本机模型目录与多家族启发式规则，发现/同步/快速添加模型时自动填充 `reasoningEfforts`、`input: ['text','image']`、`contextWindow` 与 `compat` |
@@ -129,7 +129,7 @@ node scripts/verify-profile.mjs --profile desktop
 ```text
 dsh-model-hub/
 ├── src/
-│   ├── core/                     # 纯领域引擎：11 反代元数据（对齐 dsh-session-import）、官方供应商目录、思考与多模态自动推理引擎
+│   ├── core/                     # 纯领域引擎：11 反代元数据（对齐 dsh-session-import）、思考与多模态自动推理引擎
 │   ├── host/                     # Cordis 插件入口、OpenCode 认证插件运行时、Codex/Claude/Kimi 原生反代、本地回环流式网关与 Typert RPC
 │   └── client/                   # 基于 @deepseek-ai/dsh-client-ui-primitives 的重构设置页、11 反代面板、紧凑模型行与 11 枚官方 SVG 品牌图标
 ├── locale/                       # 8 门 DSH 界面语言包（zh / en / ja / de / es / fr / pt / ru）

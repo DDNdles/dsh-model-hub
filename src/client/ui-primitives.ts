@@ -10,6 +10,7 @@ export {
   IconTrashOutlineRegular,
   IconWarningOutlineRegular,
   Input,
+  Menu,
   Modal,
   Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives';

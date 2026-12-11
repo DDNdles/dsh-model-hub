@@ -33,7 +33,7 @@
   },
   "form": {
     "displayName": "显示名称",
-    "baseURL": "接口地址 (Base URL)",
+    "baseURL": "(Base URL)",
     "baseURLOptional": "接口地址（可选，默认使用官方）",
     "apiKey": "API Key",
     "apiKeyReplace": "API Key（已配置，留空保持不变）",
@@ -73,16 +73,14 @@
     "hideWire": "隐藏映射值"
   },
   "add": {
-    "curatedTab": "官方接口目录",
     "customTab": "自定义兼容接口",
     "goProxiesHint": "想用订阅反代？前往「本地反代」→",
     "showMore": "展开更多官方目录 ({count})",
     "hideMore": "收起更多目录",
     "searchMorePlaceholder": "搜索其他官方供应商…",
     "confirmAdd": "添加供应商",
-    "customId": "路由 ID（英文/短横线）",
+    "customId": "路由 ID 英文/短横线",
     "customRequired": "请填写路由 ID 与接口地址 (Base URL)。",
-    "customAutoHint": "创建后可在「已配置」中发现模型并自动配置思考强度与多模态。",
     "createCustom": "创建自定义供应商"
   },
   "proxy": {

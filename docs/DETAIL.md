@@ -2,7 +2,7 @@
 
 ## Highlights
 
-- **Searchable Official Provider Catalog**: Removes curated provider shortcuts and presents DSH-configurable official providers in a searchable catalog alongside custom compatible routes.
+- **Custom Compatible Providers**: Configure a route ID, display name, supported DSH protocol, Base URL, and API key with the official DSH menu component.
 - **Provider Reordering**: Drag configured provider rows to persist a custom order in the current client.
 - **Compact Searchable Model List**: Bounded scrollable model list with instant search and `All / Reasoning / Vision` filter pills so large model catalogs never turn into endless vertical scrolling.
 - **One-Click Thinking Effort & Multimodal Auto-Config**: Toggle image input in one click, pick quick thinking presets or individual effort chips, and automatically infer `reasoningEfforts`, vision modalities, context windows, and protocol `compat` flags on import or via one-click batch auto-configure.

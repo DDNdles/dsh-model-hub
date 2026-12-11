@@ -261,6 +261,12 @@ export const MODEL_HUB_CSS = `
   font-size: 13px;
   outline: none;
 }
+.dmh-protocol-trigger {
+  width: 100%;
+  min-height: 36px;
+  justify-content: space-between;
+  gap: 10px;
+}
 .dmh-code-box {
   padding: 10px 12px;
   border-radius: var(--dsw-radius-sm, 8px);

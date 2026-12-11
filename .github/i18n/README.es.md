@@ -78,7 +78,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **Option 1: CLI / Web profile**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.9.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.10.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -87,7 +87,7 @@ node scripts/verify-profile.mjs --profile web
 Choose the `.tgz` in **Settings → Plugins → Install from file**, or install via the bundled CLI after closing Desktop:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.9.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.10.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
@@ -97,7 +97,7 @@ node scripts/verify-profile.mjs --profile desktop
 
 | Capability / Fix | Location | Details |
 | --- | --- | --- |
-| **Curated Official Provider Grid** | Settings → Models → Add Provider | Replaces the 40+ native `<select>` with 10 popular brand tiles, a collapsible searchable extended catalog, and a dedicated Custom Compatible form |
+| **Custom Compatible Providers** | Settings → Models → Add Provider | Configure a route ID, display name, protocol, Base URL, and API key |
 | **Compact Searchable Model List** | Settings → Models → Manage | Bounded `320px` scrollable table with live search, `All / Reasoning / Vision` filter chips, and single-row expansion |
 | **One-Click Vision & Thinking Presets** | Model Row & Detail Drawer | Toggle image input in one click; pick thinking presets (`Off / Standard / Extended / Full / DeepSeek / Claude / Gemini`) or toggle level chips with automatic protocol compliance |
 | **Automatic Thinking & Vision Config** | Discovery, Sync & Batch Button | Infers `reasoningEfforts`, `input: ['text', 'image']`, `contextWindow`, and `compat` automatically on import or via one-click **Auto-Configure All** |
@@ -116,7 +116,7 @@ All synced routes write standard `llm-pi-ai.providers.<route>` entries so every 
 ```text
 dsh-model-hub/
 ├── src/
-│   ├── core/                     # Domain engine: 11 proxy definitions, curated official providers, smart thinking/vision auto-config
+│   ├── core/                     # Domain engine: 11 proxy definitions, smart thinking/vision auto-config
 │   ├── host/                     # Cordis host entry, OpenCode auth runtime, Codex/Claude/Kimi native proxies, loopback gateway & RPC
 │   └── client/                   # Refactored Models page built with @deepseek-ai/dsh-client-ui-primitives & 11 official brand SVGs
 ├── locale/                       # 8 DSH UI locales (zh / en / ja / de / es / fr / pt / ru)
