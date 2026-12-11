@@ -16,5 +16,6 @@
 | 构建与类型检查 | host/client bundle、TypeScript 通过 | `npm.cmd run verify` 通过 | ✅ |
 | 全量回归 | 现有测试与新增测试通过 | 5 文件 / 19 测试通过 | ✅ |
 | 打包上下文激活 | tarball 在最小 DSH Context 中可激活 | `verify-profile --context --json` 通过 | ✅ |
-| 已安装包同步 | desktop profile 中的 bundle 与本地构建一致 | desktop 0.1.7 清单通过；host/client SHA-256 与本地一致 | ✅ |
-| 安装状态 | desktop profile 指向修复版本 | 已安装 0.1.7 tarball；桌面重启后加载新版 client | ✅ |
+| 已安装包同步 | desktop profile 中的 bundle 与本地构建一致 | desktop 0.1.8 清单通过；host/client SHA-256 与本地一致 | ✅ |
+| 安装状态 | desktop profile 指向修复版本 | 已安装 0.1.8 tarball；桌面重启后加载新版 client | ✅ |
+| 设置页视觉更新 | 跟随 DSH 原生主题和扁平设置行布局 | 0.1.8 前端样式已安装；待重启桌面目视确认 | ⏳ |
