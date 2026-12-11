@@ -544,6 +544,11 @@ export const MODEL_HUB_CSS = `
   text-decoration: underline;
 }
 
+.dmh-danger-button {
+  color: #c62828;
+  border-color: rgba(198, 40, 40, 0.45);
+}
+
 .dmh-row-between {
   display: flex;
   align-items: center;

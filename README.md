@@ -34,13 +34,13 @@
 </p>
 </div>
 
-面向 **DeepSeek Harness (DSH)** 的**模型选择重构与反代导入中心插件**。通过 `cordis.patch.yml` 无损接管原生「设置 → 模型」页并复用官方 `@deepseek-ai/dsh-client-ui-primitives` 组件，彻底解决原设置页供应商杂乱、长模型列表反复滑动、思考强度与多模态配置繁琐且无自动推理的痛点，并内置 **11 个 Magpie 同款本地反代**（严格按 [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import) 顺序排列），支持安全复用本机 Magpie / CLI 现有登录态或直接独立登录。
+面向 **DeepSeek Harness (DSH)** 的**模型选择重构与反代导入中心插件**。通过 `cordis.patch.yml` 接管原生「设置 → 模型」页并适配官方 `@deepseek-ai/dsh-client-ui-primitives` 组件，解决原设置页供应商杂乱、长模型列表反复滑动、思考强度与多模态配置繁琐且无自动推理的痛点，并内置 **11 个 Magpie 同款本地反代**（严格按 [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import) 顺序排列），支持复用本机 Magpie / CLI 现有登录态或直接独立登录。
 
 <p align="center">
   <img alt="模型中心与反代导入界面预览" src="docs/preview.zh.svg" width="100%" />
 </p>
 
-> **设计边界与致谢**：插件坚持零残留与可逆替换原则——通过 `cordis.patch.yml` 接管原生 `models` 设置页（完整保留 `settings.models.provider-card` 与 `settings.models.footer` 子插槽，兼容 DeepSeek 账号登录与官方扩展），卸载或停用插件即刻恢复原生页面；本机凭证导入以只读方式拷贝至 `~/.dsh/dsh-model-hub/auth.json`（权限 `0600`），绝不修改 Magpie 或各 CLI 原文件。社区反代适配包与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE](LICENSE)。
+> **设计边界与致谢**：插件通过 `cordis.patch.yml` 接管原生 `models` 设置页（完整保留 `settings.models.provider-card` 与 `settings.models.footer` 子插槽，兼容 DeepSeek 账号登录与官方扩展）；本机凭证导入以只读方式拷贝至 `~/.dsh/dsh-model-hub/auth.json`，绝不修改 Magpie 或各 CLI 原文件。内置网关使用安装级随机 token，凭证文件的系统权限由操作系统和用户目录 ACL 决定；社区反代适配包与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE](LICENSE)。
 
 <img alt="01" src=".github/assets/route-01.svg" width="100%" />
 
@@ -67,7 +67,7 @@
 
 ### 安装插件
 
-可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.6`：
+可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.7`：
 
 ```bash
 git clone https://github.com/DDNdles/dsh-model-hub.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **方式一：CLI / Web profile 安装**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.6.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.7.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,11 +89,14 @@ node scripts/verify-profile.mjs --profile web
 在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.6.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.7.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
 安装重启后打开 **设置 → 模型** 即可使用重构后的模型中心：
+
+> 从 `0.1.6` 或更早版本升级到 `0.1.7` 后，本地反代 URL 增加了安装级安全 token。请在「本地反代」页对已同步的路由重新点击一次「同步模型」，以更新旧的 `baseURL`。
+
 1. 在 **已配置** 页点击任意供应商「管理模型」，通过搜索框与「全部 / 支持思考 / 多模态」快速定位模型，单行一键切换视觉、点击预设或档位配置思考强度，或点击 **✨ 一键智能配置** 自动补全全部模型。
 2. 在 **本地反代** 页可直接「一键导入全部本机登录」或单独登录任意反代，再点击「同步模型」将其写入 DSH `llm-pi-ai` 配置（自动补全思考强度、视觉输入与上下文窗口）。
 3. 在 **添加供应商** 页通过 10 大精选官方品牌卡片一键接入，或展开完整官方目录 / 创建自定义兼容接口。
@@ -132,7 +135,7 @@ dsh-model-hub/
 ├── locale/                       # 8 门 DSH 界面语言包（zh / en / ja / de / es / fr / pt / ru）
 ├── docs/                         # DSH 插件详情页文档与矢量预览图（DETAIL.zh.md / DETAIL.md / preview*.svg）
 ├── scripts/                      # build / verify / verify-profile
-└── tests/                        # 4 个测试套件（自动配置与排序 + 本地凭证导入与回环网关 + RPC 权限 + 打包激活校验）
+└── tests/                        # 5 个测试套件（自动配置、凭证与网关、OAuth、RPC 权限、打包激活校验）
 ```
 
 <details>

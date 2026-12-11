@@ -88,16 +88,20 @@ describe('ModelHubService local auth import and loopback gateway', () => {
       expect(health.ok).toBe(true);
       expect(health.plugin).toBe('dsh-model-hub');
 
-      const modelsRes = await fetch(`${status.baseUrl}/p/codex/v1/models`);
+      const built = await service.buildDshRouteProfile('codex', [{ id: 'gpt-5.3-codex' }]);
+      const modelsRes = await fetch(`${built.profile.baseURL}/models`);
       expect(modelsRes.status).toBe(200);
       const modelsPayload = (await modelsRes.json()) as { object: string; data: Array<{ id: string }> };
       expect(modelsPayload.object).toBe('list');
       expect(modelsPayload.data.some((m) => m.id === 'gpt-5.3-codex')).toBe(true);
+      const wrongTokenRes = await fetch(
+        `${status.baseUrl}/t/${'x'.repeat(32)}/p/codex/v1/models`,
+      );
+      expect(wrongTokenRes.status).toBe(404);
 
-      const built = await service.buildDshRouteProfile('codex', [{ id: 'gpt-5.3-codex' }]);
       expect(built.routeId).toBe('proxy-codex');
       expect(built.profile.api).toBe('openai-responses');
-      expect(built.profile.baseURL).toBe(`${status.baseUrl}/p/codex/v1`);
+      expect(built.profile.baseURL).toMatch(new RegExp(`^${status.baseUrl}/t/[A-Za-z0-9_-]{32,128}/p/codex/v1$`));
       const firstModel = (built.profile.models as any[])[0];
       expect(firstModel.input).toEqual(['text', 'image']);
       expect(firstModel.reasoningEfforts?.high).toBe('high');
@@ -162,6 +166,41 @@ describe('ModelHubService local auth import and loopback gateway', () => {
       expect(stored?.type).toBe('oauth');
       expect(stored?.access).toBe('tok_wb_ai_123');
       expect(stored?.accountId).toBe('user@workbuddy.ai');
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it('rejects a Codex OAuth callback with a mismatched state', async () => {
+    const fakeHome = makeTempDir('dmh-oauth-home-');
+    const dataDir = makeTempDir('dmh-oauth-data-');
+    const service = new ModelHubService({}, { dataDir, homeDir: fakeHome, disableGateway: true });
+
+    try {
+      const session = await service.startAuth('codex', 0, { openBrowser: false });
+      const authUrl = new URL(session.url!);
+      const redirectUri = new URL(authUrl.searchParams.get('redirect_uri')!);
+      redirectUri.hostname = '127.0.0.1';
+      redirectUri.searchParams.set('code', 'attacker-code');
+      redirectUri.searchParams.set('state', 'wrong-state');
+      const response = await fetch(redirectUri);
+      expect(response.status).toBe(400);
+      service.cancelAuth(session.sessionId);
+      expect(service.getAuthSession(session.sessionId)).toBeUndefined();
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it('rejects a Claude OAuth code with a mismatched state before token exchange', async () => {
+    const fakeHome = makeTempDir('dmh-claude-home-');
+    const dataDir = makeTempDir('dmh-claude-data-');
+    const service = new ModelHubService({}, { dataDir, homeDir: fakeHome, disableGateway: true });
+
+    try {
+      const started = await service.nativeRuntime.startMethod('claude-code', 0);
+      const result = await started.callback?.('attacker-code#wrong-state');
+      expect(result).toEqual({ ok: false, error: 'Claude OAuth state 校验失败，请重新开始登录。' });
     } finally {
       await service.dispose();
     }

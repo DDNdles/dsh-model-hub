@@ -9,7 +9,7 @@ import {
   Input,
   Modal,
   Switch,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from './ui-primitives.js';
 import {
   applyAutoConfigToModel,
   autoConfigureModelList,
@@ -421,6 +421,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const handleSaveProvider = async (row: DirectoryRow) => {
     if (!writable || !ctx?.remote?.settings?.mutate) return;
     setSavingProvider(true);
+    let newlyCreatedCredential: string | undefined;
     try {
       let keyEnv = row.apiKeyEnv;
       if (draftApiKey.trim().length > 0 && ctx.remote.credentials?.set) {
@@ -429,6 +430,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         if (!credRes?.ok) {
           throw new Error(credRes?.error?.message || 'Failed to store API key.');
         }
+        if (!row.keyConfigured) newlyCreatedCredential = keyEnv;
       }
 
       const targetNs = row.settingsNs || 'llm-pi-ai';
@@ -471,7 +473,11 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       }
 
       if (ops.length > 0) {
-        const writeRes = await ctx.remote.settings.mutate(targetNs, ops, undefined);
+        const writeRes = await ctx.remote.settings.mutate(
+          targetNs,
+          ops,
+          targetNs === 'llm-pi-ai' ? piAiRevision : undefined,
+        );
         if (!writeRes?.ok) {
           throw new Error(writeRes?.error?.message || 'Failed to save provider settings.');
         }
@@ -480,6 +486,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       showToast(t('messages.savedProvider').replace('{name}', draftDisplayName.trim() || row.displayName));
       await loadSnapshot();
     } catch (err) {
+      if (newlyCreatedCredential && ctx.remote.credentials?.unset) {
+        await ctx.remote.credentials.unset(newlyCreatedCredential).catch(() => undefined);
+      }
       showToast(err instanceof Error ? err.message : String(err), true);
     } finally {
       setSavingProvider(false);
@@ -568,15 +577,15 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     setDeleting(true);
     try {
       const managedRef = deriveKeyRef(deleteRow.provider);
-      if (deleteRow.apiKeyEnv === managedRef && ctx.remote.credentials?.unset) {
-        await ctx.remote.credentials.unset(managedRef);
-      }
       const res = await ctx.remote.settings.mutate(
         deleteRow.settingsNs || 'llm-pi-ai',
         [{ op: 'unset', path: [...(deleteRow.settingsPath.length ? deleteRow.settingsPath : ['providers', deleteRow.provider])] }],
-        undefined,
+        deleteRow.settingsNs === 'llm-pi-ai' ? piAiRevision : undefined,
       );
       if (!res?.ok) throw new Error(res?.error?.message || 'Delete failed.');
+      if (deleteRow.apiKeyEnv === managedRef && ctx.remote.credentials?.unset) {
+        await ctx.remote.credentials.unset(managedRef);
+      }
       showToast(t('messages.deletedProvider').replace('{name}', deleteRow.displayName));
       if (expandedProvider === deleteRow.provider) setExpandedProvider(undefined);
       setDeleteRow(undefined);
@@ -595,7 +604,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     const res = await ctx.remote.settings.mutate(
       'llm-pi-ai',
       [{ op: 'set', path: ['providers', routeId], value: profile }],
-      undefined,
+      piAiRevision,
     );
     if (!res?.ok) {
       throw new Error(res?.error?.message || 'Failed to sync proxy models to DSH.');
@@ -610,11 +619,13 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     const routeId = targetRow?.provider ?? selectedOfficialId;
     if (!routeId) return;
     setAddingProvider(true);
+    let newlyCreatedCredential: string | undefined;
     try {
       const keyRef = deriveKeyRef(routeId);
       if (officialApiKey.trim() && ctx.remote.credentials?.set) {
         const credRes = await ctx.remote.credentials.set(keyRef, officialApiKey.trim());
         if (!credRes?.ok) throw new Error(credRes?.error?.message || 'Failed to save API key.');
+        newlyCreatedCredential = keyRef;
       }
       const profile: Record<string, unknown> = {
         displayName: targetRow?.displayName ?? curatedPreset?.label ?? routeId,
@@ -624,7 +635,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       const res = await ctx.remote.settings.mutate(
         targetRow?.settingsNs || 'llm-pi-ai',
         [{ op: 'set', path: [...(targetRow?.settingsPath?.length ? targetRow.settingsPath : ['providers', routeId])], value: profile }],
-        undefined,
+        targetRow?.settingsNs === 'llm-pi-ai' ? piAiRevision : undefined,
       );
       if (!res?.ok) throw new Error(res?.error?.message || 'Failed to add provider.');
       setOfficialApiKey('');
@@ -633,6 +644,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       setTab('configured');
       await loadSnapshot();
     } catch (err) {
+      if (newlyCreatedCredential && ctx.remote.credentials?.unset) {
+        await ctx.remote.credentials.unset(newlyCreatedCredential).catch(() => undefined);
+      }
       showToast(err instanceof Error ? err.message : String(err), true);
     } finally {
       setAddingProvider(false);
@@ -645,12 +659,18 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       showToast(t('add.customRequired'), true);
       return;
     }
+    if (rows.some((row) => row.provider === routeId) || PROXY_PROVIDER_IDS.some((id) => id === routeId)) {
+      showToast('A provider with this route ID already exists.', true);
+      return;
+    }
     setAddingProvider(true);
+    let newlyCreatedCredential: string | undefined;
     try {
       const keyRef = deriveKeyRef(routeId);
       if (customApiKey.trim() && ctx.remote.credentials?.set) {
         const credRes = await ctx.remote.credentials.set(keyRef, customApiKey.trim());
         if (!credRes?.ok) throw new Error(credRes?.error?.message || 'Failed to save API key.');
+        newlyCreatedCredential = keyRef;
       }
       const profile: Record<string, unknown> = {
         displayName: customDisplayName.trim() || routeId,
@@ -673,6 +693,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       setTab('configured');
       await loadSnapshot();
     } catch (err) {
+      if (newlyCreatedCredential && ctx.remote.credentials?.unset) {
+        await ctx.remote.credentials.unset(newlyCreatedCredential).catch(() => undefined);
+      }
       showToast(err instanceof Error ? err.message : String(err), true);
     } finally {
       setAddingProvider(false);
@@ -1365,13 +1388,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                             return next;
                           });
                         }}
-                        label={
-                          <div className="dmh-model-id-col">
-                            <span className="dmh-model-name">{c.name || c.id}</span>
-                            <span className="dmh-model-id">{c.id}</span>
-                          </div>
-                        }
+                        label={c.name || c.id}
                       />
+                      <span className="dmh-model-id">{c.id}</span>
                       <div className="dmh-model-chips">
                         {preview.contextWindow ? (
                           <span className="dmh-badge">{formatTokenCapacity(preview.contextWindow)}</span>
@@ -1398,13 +1417,13 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         title={deleteRow ? t('messages.deleteTitle').replace('{name}', deleteRow.displayName) : ''}
         description={t('messages.deleteDesc')}
         closeLabel={t('actions.close')}
-        tone="danger"
+        tone="warning"
         footer={
           <>
             <Button variant="outline" disabled={deleting} onClick={() => setDeleteRow(undefined)}>
               {t('actions.cancel')}
             </Button>
-            <Button variant="danger" disabled={deleting} onClick={() => void handleDeleteProvider()}>
+            <Button variant="outline" className="dmh-danger-button" disabled={deleting} onClick={() => void handleDeleteProvider()}>
               {deleting ? t('actions.deleting') : t('actions.remove')}
             </Button>
           </>

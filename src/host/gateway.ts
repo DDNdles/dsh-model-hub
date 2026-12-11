@@ -6,6 +6,7 @@ import type { OpenCodePluginRuntime } from './opencode-runtime.js';
 
 const PROXY_ID_SET = new Set<string>(PROXY_PROVIDER_IDS);
 const VALID_LAUNCH_TICKET_RE = /^[A-Za-z0-9_-]{16,80}$/;
+const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
 
 export interface LaunchTicketResult {
   readonly url?: string;
@@ -29,8 +30,12 @@ function escapeHtml(text: string): string {
 async function readRequestBody(req: http.IncomingMessage): Promise<Buffer | undefined> {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined;
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > MAX_REQUEST_BODY_BYTES) throw new Error('Request body is too large.');
+    chunks.push(buffer);
   }
   return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
 }
@@ -44,6 +49,7 @@ export class LocalProxyGateway {
     private readonly nativeRuntime: NativeProxyRuntime,
     private readonly preferredPort = 3497,
     private readonly resolveLaunchTicket?: LaunchTicketResolver,
+    private readonly gatewayToken = '',
   ) {}
 
   get port(): number {
@@ -61,7 +67,7 @@ export class LocalProxyGateway {
   providerBaseUrl(providerId: ProxyProviderId, apiPath: string): string {
     const base = this.baseUrl;
     if (!base) return '';
-    return `${base}/p/${providerId}${apiPath}`;
+    return `${base}/t/${this.gatewayToken}/p/${providerId}${apiPath}`;
   }
 
   async start(): Promise<number> {
@@ -108,7 +114,14 @@ export class LocalProxyGateway {
   }
 
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    const url = new URL(req.url || '/', `http://127.0.0.1:${this.boundPort || 1}`);
+    let url: URL;
+    try {
+      url = new URL(req.url || '/', `http://127.0.0.1:${this.boundPort || 1}`);
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Malformed request URL.' } }));
+      return;
+    }
 
     if (url.pathname === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -166,18 +179,18 @@ export class LocalProxyGateway {
       return;
     }
 
-    const match = /^\/p\/([a-z0-9-]+)(\/.*)?$/i.exec(url.pathname);
-    if (!match || !PROXY_ID_SET.has(match[1]!)) {
+    const match = /^\/t\/([A-Za-z0-9_-]{32,128})\/p\/([a-z0-9-]+)(\/.*)?$/i.exec(url.pathname);
+    if (!match || match[1] !== this.gatewayToken || !PROXY_ID_SET.has(match[2]!)) {
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: { message: `Unknown proxy route: ${url.pathname}` } }));
       return;
     }
 
-    const providerId = match[1]! as ProxyProviderId;
-    const subPath = `${match[2] || '/'}${url.search}`;
+    const providerId = match[2]! as ProxyProviderId;
+    const subPath = `${match[3] || '/'}${url.search}`;
 
     // Serve live discovered models at /p/:id/v1/models or /p/:id/models so DSH's native discovery works seamlessly
-    if (req.method === 'GET' && (match[2] === '/v1/models' || match[2] === '/models')) {
+    if (req.method === 'GET' && (match[3] === '/v1/models' || match[3] === '/models')) {
       try {
         const models = this.opencodeRuntime.isPluginBacked(providerId)
           ? await this.opencodeRuntime.discoverModels(providerId, true)
@@ -220,14 +233,21 @@ export class LocalProxyGateway {
       for (const [key, value] of Object.entries(req.headers)) {
         if (value === undefined) continue;
         const lower = key.toLowerCase();
-        if (lower === 'host' || lower === 'connection' || lower === 'content-length') continue;
+        if (
+          lower === 'host' ||
+          lower === 'connection' ||
+          lower === 'content-length' ||
+          lower === 'authorization' ||
+          lower === 'cookie' ||
+          lower === 'x-api-key'
+        ) continue;
         headers.set(key, Array.isArray(value) ? value.join(', ') : value);
       }
 
       const init: RequestInit = {
         method: req.method || 'POST',
         headers,
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5 * 60_000)]),
         ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
       };
 
@@ -238,7 +258,12 @@ export class LocalProxyGateway {
       const outHeaders: Record<string, string> = {};
       upstream.headers.forEach((value, key) => {
         const lower = key.toLowerCase();
-        if (lower === 'transfer-encoding' || lower === 'connection' || lower === 'content-encoding') return;
+        if (
+          lower === 'transfer-encoding' ||
+          lower === 'connection' ||
+          lower === 'content-encoding' ||
+          lower === 'content-length'
+        ) return;
         outHeaders[key] = value;
       });
       res.writeHead(upstream.status, outHeaders);

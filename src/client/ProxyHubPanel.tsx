@@ -6,7 +6,7 @@ import {
   Input,
   Modal,
   Switch,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from './ui-primitives.js';
 import { formatTokenCapacity } from '../core/auto-config.js';
 import {
   PLUGIN_VERSION,
@@ -281,11 +281,19 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
   };
 
   const handleReopenBrowser = (url: string) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+    const safeUrl = parsed.toString();
     // Synchronous window.open inside click handler hits Electron's setWindowOpenHandler
     // (shell.openExternal) in DSH Desktop, and opens a new tab in Web mode.
-    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    const opened = window.open(safeUrl, '_blank', 'noopener,noreferrer');
     if (!opened && !isDesktopApp()) {
-      void rpc(ctx, 'openUrl', { url }).catch(() => undefined);
+      void rpc(ctx, 'openUrl', { url: safeUrl }).catch(() => undefined);
     }
   };
 
@@ -548,7 +556,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                         </div>
                         <a
                           className="dmh-link"
-                          href={authSession.url}
+                          href={/^https?:\/\//i.test(authSession.url) ? authSession.url : undefined}
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => {
@@ -780,13 +788,9 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                           return copy;
                         });
                       }}
-                      label={
-                        <div className="dmh-model-id-col">
-                          <span className="dmh-model-name">{m.name}</span>
-                          <span className="dmh-model-id">{m.id}</span>
-                        </div>
-                      }
+                      label={m.name}
                     />
+                    <span className="dmh-model-id">{m.id}</span>
                     <div className="dmh-model-chips">
                       {m.contextWindow ? (
                         <span className="dmh-badge">{formatTokenCapacity(m.contextWindow)}</span>

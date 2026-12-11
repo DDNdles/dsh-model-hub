@@ -158,6 +158,8 @@ export class NativeProxyRuntime {
     let server: http.Server | undefined;
     let resolveCode: ((code: string) => void) | undefined;
     let rejectCode: ((err: Error) => void) | undefined;
+    let callbackConsumed = false;
+    let timeout: NodeJS.Timeout | undefined;
 
     const codePromise = new Promise<string>((resolve, reject) => {
       resolveCode = resolve;
@@ -169,6 +171,18 @@ export class NativeProxyRuntime {
       if (reqUrl.pathname === '/auth/callback') {
         const code = reqUrl.searchParams.get('code');
         const err = reqUrl.searchParams.get('error');
+        const state = reqUrl.searchParams.get('state');
+        if (state !== pkce.state) {
+          res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end('Invalid OAuth state.');
+          return;
+        }
+        if (callbackConsumed) {
+          res.writeHead(409);
+          res.end('OAuth callback already handled.');
+          return;
+        }
+        callbackConsumed = true;
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end('<html><body style="font-family:system-ui;padding:32px;text-align:center"><h2>Codex 登录已完成</h2><p>可以关闭此页面并返回 DeepSeek Harness。</p></body></html>');
         if (code) resolveCode?.(code);
@@ -207,12 +221,16 @@ export class NativeProxyRuntime {
     });
 
     const cleanup = () => {
+      if (timeout) clearTimeout(timeout);
+      rejectCode?.(new Error('OAuth login cancelled or timed out.'));
       try {
         server?.close();
       } catch {
         // ignore
       }
     };
+    timeout = setTimeout(cleanup, 5 * 60_000);
+    timeout.unref?.();
 
     return {
       url: `${CODEX_AUTHORIZE_URL}?${params.toString()}`,
@@ -292,6 +310,9 @@ export class NativeProxyRuntime {
         const trimmed = (rawCode || '').trim();
         if (!trimmed) return { ok: false, error: '请输入 Claude 授权回调码。' };
         const [code, statePart] = trimmed.split('#');
+        if (!statePart || statePart !== pkce.state) {
+          return { ok: false, error: 'Claude OAuth state 校验失败，请重新开始登录。' };
+        }
         const tokenResp = await fetch(CLAUDE_TOKEN_URL, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -299,7 +320,7 @@ export class NativeProxyRuntime {
             grant_type: 'authorization_code',
             client_id: CLAUDE_CLIENT_ID,
             code,
-            state: statePart || pkce.state,
+            state: statePart,
             redirect_uri: CLAUDE_REDIRECT_URI,
             code_verifier: pkce.verifier,
           }),

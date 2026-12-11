@@ -3,7 +3,7 @@ import {
   Button,
   IconTrashOutlineRegular,
   Input,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from './ui-primitives.js';
 import {
   allowedLevelsForProtocol,
   applyAutoConfigToModel,

@@ -27,7 +27,7 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
   export const IconRefreshOutlineRegular: IconComponent;
   export const IconSettingsOutlineRegular: IconComponent;
 
-  export type ButtonVariant = 'primary' | 'ghost' | 'outline' | 'toolbar' | 'danger';
+  export type ButtonVariant = 'primary' | 'ghost' | 'outline' | 'toolbar';
 
   export const Button: ForwardRefExoticComponent<
     {
@@ -51,7 +51,7 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
   export function Checkbox(props: {
     checked: boolean;
     onChange: (next: boolean) => void;
-    label?: ReactNode;
+    label?: string;
     disabled?: boolean;
     title?: string | undefined;
     className?: string | undefined;
@@ -106,7 +106,7 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
     className?: string;
     contentClassName?: string;
     onKeyDownCapture?: KeyboardEventHandler<HTMLDivElement>;
-    tone?: 'default' | 'warning' | 'danger';
+    tone?: 'warning';
   }): JSX.Element;
 
   export function Pill(

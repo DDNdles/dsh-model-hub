@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -39,7 +41,7 @@ function readJsonSafe(filePath: string): unknown {
 
 function writeJsonAtomic(filePath: string, value: unknown, mode = 0o600): void {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode });
   try {
@@ -47,6 +49,21 @@ function writeJsonAtomic(filePath: string, value: unknown, mode = 0o600): void {
   } catch {
     fs.copyFileSync(tmp, filePath);
     fs.rmSync(tmp, { force: true });
+  }
+  try {
+    if (process.platform === 'win32') {
+      const account = `${process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\` : ''}${process.env.USERNAME || ''}`;
+      if (account) {
+        execFileSync('icacls.exe', [filePath, '/inheritance:r', '/grant:r', `${account}:F`], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+      }
+    } else {
+      fs.chmodSync(filePath, mode);
+    }
+  } catch {
+    // Best effort: file creation remains successful if the platform ACL tool is unavailable.
   }
 }
 
@@ -152,6 +169,15 @@ export class ModelHubAuthStore {
       };
     }
     return this.prefsCache;
+  }
+
+  getGatewayToken(): string {
+    const tokenFile = path.join(path.dirname(this.authFile), 'gateway.token');
+    const existing = readJsonSafe(tokenFile);
+    if (typeof existing === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(existing)) return existing;
+    const token = crypto.randomBytes(32).toString('base64url');
+    writeJsonAtomic(tokenFile, token, 0o600);
+    return token;
   }
 
   updatePreferences(patch: Partial<HubPreferences>): HubPreferences {

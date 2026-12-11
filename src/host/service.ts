@@ -56,9 +56,13 @@ function openExternalUrl(url: string): boolean {
         }
       });
     } else if (process.platform === 'darwin') {
-      spawn('open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
+      const child = spawn('open', [safeUrl], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
     } else {
-      spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
+      const child = spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
     }
     return true;
   } catch {
@@ -93,6 +97,7 @@ export class ModelHubService {
       this.nativeRuntime,
       options.preferredPort ?? prefs.preferredPort,
       (ticket, signal) => this.waitForLaunchTicket(ticket, signal),
+      this.authStore.getGatewayToken(),
     );
     if (!options.disableGateway) {
       void this.gateway.start().catch(() => {
