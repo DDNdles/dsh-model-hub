@@ -414,7 +414,6 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
 
       <div className="dmh-banner">
         <div className="dmh-card-meta">
-          <span className={`dmh-dot ${gateway?.running ? 'dmh-dot--ok' : 'dmh-dot--warn'}`} />
           <strong>{t('proxy.gatewayTitle')}</strong>
           <span>{gateway?.running ? gateway.baseUrl : t('proxy.gatewayStarting')}</span>
           {gateway?.hostVersion ? (
@@ -462,9 +461,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                 )}
               </div>
 
-              <p className="dmh-proxy-desc">{proxy.meta.descriptionZh}</p>
-
-              {proxy.lastError ? <p className="dmh-muted" style={{ color: '#ef4444', margin: 0 }}>{proxy.lastError}</p> : null}
+              {proxy.lastError ? <p className="dmh-row-error">{proxy.lastError}</p> : null}
 
               <div className="dmh-proxy-footer">
                 {proxy.connected ? (
@@ -627,7 +624,6 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
 
             {authMode === 'methods' ? (
               <>
-                <p className="dmh-muted" style={{ margin: 0 }}>{authProvider.meta.descriptionZh}</p>
                 {authProvider.methods.map((method) => (
                   <Button
                     key={method.index}

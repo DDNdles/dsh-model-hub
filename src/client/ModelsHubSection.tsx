@@ -731,10 +731,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   return (
     <div className="dmh-root">
       <div className="dmh-header">
-        <div>
-          <h2 className="dmh-title">{t('settings.title')}</h2>
-          <p className="dmh-subtitle">{t('settings.subtitle')}</p>
-        </div>
+        <h2 className="dmh-title">{t('settings.title')}</h2>
 
         <div className="dmh-tabs" role="tablist">
           <button
@@ -815,7 +812,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                 <div key={row.provider} className="dmh-card">
                   <div className="dmh-card-head" onClick={() => openProviderEditor(row)}>
                     <div className="dmh-card-head-left">
-                      <span className={`dmh-dot ${row.active || row.keyConfigured ? 'dmh-dot--ok' : 'dmh-dot--warn'}`} />
                       {proxyId ? <ProxyLogo id={proxyId} size={18} /> : null}
                       <span className="dmh-card-name">{row.displayName}</span>
                       <div className="dmh-card-meta">
@@ -848,7 +844,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
                   {row.error ? (
                     <div className="dmh-card-body">
-                      <p className="dmh-muted" style={{ color: '#ef4444', margin: 0 }}>{row.error}</p>
+                      <p className="dmh-row-error">{row.error}</p>
                     </div>
                   ) : null}
 
