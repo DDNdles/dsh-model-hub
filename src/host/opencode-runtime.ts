@@ -259,7 +259,9 @@ export class OpenCodePluginRuntime {
   async discoverModels(providerId: ProxyProviderId, autoConfigure = true): Promise<DiscoveredProxyModel[]> {
     const meta = PROXY_PROVIDER_METADATA[providerId];
     const hooks = await this.ensureLoaded(providerId);
-    const auth = this.authStore.getForProvider(providerId);
+    const auth = providerId === 'opencode'
+      ? { type: 'api', key: 'public' }
+      : this.authStore.getForProvider(providerId);
     const localHints = this.authStore.getLocalModelHints();
 
     const results: DiscoveredProxyModel[] = [];

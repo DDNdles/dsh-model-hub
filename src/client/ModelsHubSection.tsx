@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Checkbox,
-  IconChevronDownOutlineRegular,
   IconPlusOutlineRegular,
   IconSearchOutlineRegular,
   IconTrashOutlineRegular,
@@ -17,9 +16,7 @@ import {
   type BatchAutoConfigSummary,
 } from '../core/auto-config.js';
 import {
-  CURATED_OFFICIAL_PROVIDERS,
   getCuratedOfficialProvider,
-  partitionOfficialCatalog,
 } from '../core/curated-providers.js';
 import {
   PROXY_PROVIDER_IDS,
@@ -141,9 +138,8 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
   // Add Official / Custom provider state (Pain Point #1)
   const [addSubTab, setAddSubTab] = useState<'curated' | 'custom'>('curated');
-  const [showExtendedCatalog, setShowExtendedCatalog] = useState(false);
   const [extendedSearch, setExtendedSearch] = useState('');
-  const [selectedOfficialId, setSelectedOfficialId] = useState<string>('deepseek');
+  const [selectedOfficialId, setSelectedOfficialId] = useState<string>('');
   const [officialApiKey, setOfficialApiKey] = useState('');
   const [officialBaseURL, setOfficialBaseURL] = useState('');
   const [customRouteId, setCustomRouteId] = useState('');
@@ -152,6 +148,28 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const [customBaseURL, setCustomBaseURL] = useState('');
   const [customApiKey, setCustomApiKey] = useState('');
   const [addingProvider, setAddingProvider] = useState(false);
+  const [providerOrder, setProviderOrder] = useState<string[]>(() => {
+    try {
+      const stored = typeof window === 'undefined'
+        ? null
+        : window.localStorage.getItem('dsh-model-hub.provider-order');
+      const value = stored ? JSON.parse(stored) : [];
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dragProvider, setDragProvider] = useState<string | undefined>();
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('dsh-model-hub.provider-order', JSON.stringify(providerOrder));
+      }
+    } catch {
+      // Ordering remains usable for the current view if storage is unavailable.
+    }
+  }, [providerOrder]);
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -392,15 +410,24 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     };
   }, [ctx, loadSnapshot]);
 
-  const configuredRows = useMemo(() => rows.filter((r) => r.configured), [rows]);
+  const configuredRows = useMemo(() => {
+    const listed = rows.filter(
+      (r) => r.configured && r.provider !== 'deepseek-official' && r.provider !== 'deepseek',
+    );
+    return listed.sort((a, b) => {
+      const ai = providerOrder.indexOf(a.provider);
+      const bi = providerOrder.indexOf(b.provider);
+      if (ai < 0 && bi < 0) return 0;
+      if (ai < 0) return 1;
+      if (bi < 0) return -1;
+      return ai - bi;
+    });
+  }, [rows, providerOrder]);
   const unconfiguredRows = useMemo(
     () => rows.filter((r) => !r.configured && r.settingsNs && r.provider !== 'deepseek-account'),
     [rows],
   );
-  const { curated: curatedCatalog, extended: extendedCatalog } = useMemo(
-    () => partitionOfficialCatalog(unconfiguredRows),
-    [unconfiguredRows],
-  );
+  const officialCatalog = unconfiguredRows;
 
   const openProviderEditor = (row: DirectoryRow) => {
     if (expandedProvider === row.provider) {
@@ -720,11 +747,11 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
   const filteredExtended = useMemo(() => {
     const q = extendedSearch.trim().toLowerCase();
-    if (!q) return extendedCatalog;
-    return extendedCatalog.filter(
+    if (!q) return officialCatalog;
+    return officialCatalog.filter(
       (r) => r.provider.toLowerCase().includes(q) || r.displayName.toLowerCase().includes(q),
     );
-  }, [extendedCatalog, extendedSearch]);
+  }, [officialCatalog, extendedSearch]);
 
   const activeExpandedRow = configuredRows.find((r) => r.provider === expandedProvider);
 
@@ -798,30 +825,51 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
             </div>
           </div>
         ) : (
-          <div className="dmh-provider-list">
+      <div className="dmh-provider-list">
             {configuredRows.map((row) => {
               const isOpen = expandedProvider === row.provider;
               const proxyId = findProxyIdByRoute(row.provider);
-              const explicitModelsCount = Array.isArray(row.profile.models) ? row.profile.models.length : 0;
-              const modelsCount = explicitModelsCount > 0 ? explicitModelsCount : (row.catalogModels?.length ?? 0);
               const isAccount = row.provider === 'deepseek-account';
               const isReadOnlyProvider = isAccount || !row.settingsNs;
               const isRootNs = row.settingsPath.length === 0 && Boolean(row.settingsNs);
 
               return (
-                <div key={row.provider} className="dmh-card">
-                  <div className="dmh-card-head" onClick={() => openProviderEditor(row)}>
+                <div
+                  key={row.provider}
+                  className="dmh-card"
+                  onDragOver={(event) => {
+                    if (dragProvider && dragProvider !== row.provider) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (!dragProvider || dragProvider === row.provider) return;
+                    const next = [...configuredRows];
+                    const from = next.findIndex((item) => item.provider === dragProvider);
+                    const to = next.findIndex((item) => item.provider === row.provider);
+                    if (from < 0 || to < 0) return;
+                    const [moved] = next.splice(from, 1);
+                    next.splice(to, 0, moved!);
+                    setProviderOrder(next.map((item) => item.provider));
+                    setDragProvider(undefined);
+                  }}
+                >
+                  <div
+                    className="dmh-card-head"
+                    draggable
+                    onDragStart={(event) => {
+                      setDragProvider(row.provider);
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', row.provider);
+                    }}
+                    onDragEnd={() => setDragProvider(undefined)}
+                    onClick={() => openProviderEditor(row)}
+                  >
                     <div className="dmh-card-head-left">
                       {proxyId ? <ProxyLogo id={proxyId} size={18} /> : null}
                       <span className="dmh-card-name">{row.displayName}</span>
                       <div className="dmh-card-meta">
                         {proxyId ? <span className="dmh-badge dmh-badge--accent">{t('badges.proxy')}</span> : null}
                         {row.profile.api ? <span className="dmh-badge">{String(row.profile.api)}</span> : null}
-                        {modelsCount > 0 ? (
-                          <span className="dmh-badge">
-                            {t('badges.modelCount').replace('{count}', String(modelsCount))}
-                          </span>
-                        ) : null}
                       </div>
                     </div>
 
@@ -1096,7 +1144,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         />
       ) : null}
 
-      {/* TAB 3: CLEAN CURATED PROVIDER PICKER & CUSTOM ROUTE */}
+      {/* TAB 3: OFFICIAL CATALOG & CUSTOM ROUTE */}
       {tab === 'add' ? (
         <div className="dmh-provider-list">
           <div className="dmh-row-between">
@@ -1116,51 +1164,36 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                 {t('add.customTab')}
               </button>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => setTab('proxies')}>
-              {t('add.goProxiesHint')}
-            </Button>
           </div>
 
           {addSubTab === 'curated' ? (
             <>
-              <div className="dmh-curated-grid">
-                {CURATED_OFFICIAL_PROVIDERS.map((preset) => {
-                  const catalogRow = curatedCatalog.find(
-                    (r) => r.provider === preset.id || preset.aliases?.includes(r.provider),
-                  );
-                  const targetId = catalogRow?.provider ?? preset.id;
-                  const alreadyAdded = configuredRows.some(
-                    (r) => r.provider === targetId || preset.aliases?.includes(r.provider),
-                  );
-                  const isSelected = selectedOfficialId === targetId;
-
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={`dmh-provider-tile ${isSelected ? 'dmh-provider-tile--selected' : ''}`}
-                      onClick={() => {
-                        setSelectedOfficialId(targetId);
-                        setOfficialBaseURL(catalogRow?.defaultBaseURL ?? preset.defaultBaseURL);
-                      }}
-                    >
-                      <span className="dmh-tile-icon" style={{ background: preset.accent }}>
-                        {preset.badge}
-                      </span>
-                      <div className="dmh-tile-text">
-                        <span className="dmh-tile-title">
-                          {preset.label}
-                          {alreadyAdded ? ' ✓' : ''}
-                        </span>
-                        <span className="dmh-tile-sub">{preset.subtitleZh}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
               <div className="dmh-card">
                 <div className="dmh-card-body">
+                  <Input
+                    icon={<IconSearchOutlineRegular size={14} />}
+                    value={extendedSearch}
+                    placeholder={t('add.searchMorePlaceholder')}
+                    onChange={(e) => setExtendedSearch(e.target.value)}
+                  />
+                  <div className="dmh-preset-bar">
+                    {filteredExtended.map((entry) => (
+                      <button
+                        key={entry.provider}
+                        type="button"
+                        className={`dmh-chip ${selectedOfficialId === entry.provider ? 'dmh-chip--on' : ''}`}
+                        onClick={() => {
+                          setSelectedOfficialId(entry.provider);
+                          setOfficialBaseURL(entry.defaultBaseURL ?? '');
+                        }}
+                      >
+                        {entry.displayName}
+                      </button>
+                    ))}
+                    {filteredExtended.length === 0 ? (
+                      <p className="dmh-muted">{t('models.noMatches')}</p>
+                    ) : null}
+                  </div>
                   <div className="dmh-form-grid">
                     <label className="dmh-field">
                       <span className="dmh-label">{t('form.selectedProvider')}</span>
@@ -1187,51 +1220,15 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                     </label>
                   </div>
                   <div className="dmh-row-between">
-                    <button
-                      type="button"
-                      className="dmh-chip"
-                      onClick={() => setShowExtendedCatalog((v) => !v)}
-                    >
-                      <IconChevronDownOutlineRegular size={12} />
-                      {showExtendedCatalog
-                        ? t('add.hideMore')
-                        : t('add.showMore').replace('{count}', String(extendedCatalog.length))}
-                    </button>
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={!writable || addingProvider}
+                      disabled={!writable || addingProvider || !selectedOfficialId}
                       onClick={() => void handleAddOfficialProvider()}
                     >
                       {addingProvider ? t('actions.saving') : t('add.confirmAdd')}
                     </Button>
                   </div>
-
-                  {showExtendedCatalog ? (
-                    <div className="dmh-provider-list" style={{ marginTop: 6 }}>
-                      <Input
-                        icon={<IconSearchOutlineRegular size={14} />}
-                        value={extendedSearch}
-                        placeholder={t('add.searchMorePlaceholder')}
-                        onChange={(e) => setExtendedSearch(e.target.value)}
-                      />
-                      <div className="dmh-preset-bar">
-                        {filteredExtended.map((entry) => (
-                          <button
-                            key={entry.provider}
-                            type="button"
-                            className={`dmh-chip ${selectedOfficialId === entry.provider ? 'dmh-chip--on' : ''}`}
-                            onClick={() => {
-                              setSelectedOfficialId(entry.provider);
-                              setOfficialBaseURL(entry.defaultBaseURL ?? '');
-                            }}
-                          >
-                            {entry.displayName}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
               </div>
             </>

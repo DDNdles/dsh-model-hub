@@ -119,6 +119,9 @@ export const MODEL_HUB_CSS = `
   padding: 16px 0;
   cursor: pointer;
 }
+.dmh-card-head[draggable="true"] { cursor: grab; }
+.dmh-card-head[draggable="true"]:active { cursor: grabbing; }
+.dmh-card[ondragover] { transition: opacity 120ms ease; }
 .dmh-card-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; flex-wrap: wrap; }
 .dmh-card-name { font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .dmh-card-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--dsw-alias-label-tertiary); font-size: 12px; }

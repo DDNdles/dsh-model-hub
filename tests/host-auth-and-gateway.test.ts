@@ -137,6 +137,16 @@ describe('ModelHubService local auth import and loopback gateway', () => {
         expect(methods.length, `${id} should expose at least 1 auth method`).toBeGreaterThan(0);
       }
 
+      const zenHooks = await service.opencodeRuntime.ensureLoaded('opencode');
+      let zenAuth: unknown;
+      (zenHooks.provider as any).models = async (_provider: unknown, context: { auth?: unknown }) => {
+        zenAuth = context.auth;
+        return { 'test-free-model': { name: 'Test Free Model', free: true } };
+      };
+      const zenModels = await service.opencodeRuntime.discoverModels('opencode');
+      expect(zenAuth).toEqual({ type: 'api', key: 'public' });
+      expect(zenModels.map((model) => model.id)).toEqual(['test-free-model']);
+
       // Verify Kiro protocol matches opencode-kiro-auth Anthropic Messages endpoint
       const kiroBuilt = await service.buildDshRouteProfile('kiro', [{ id: 'claude-sonnet-4-6' }]);
       expect(kiroBuilt.profile.api).toBe('anthropic-messages');

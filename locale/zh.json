@@ -73,7 +73,7 @@
     "hideWire": "隐藏映射值"
   },
   "add": {
-    "curatedTab": "常用官方供应商",
+    "curatedTab": "官方接口目录",
     "customTab": "自定义兼容接口",
     "goProxiesHint": "想用订阅反代？前往「本地反代」→",
     "showMore": "展开更多官方目录 ({count})",

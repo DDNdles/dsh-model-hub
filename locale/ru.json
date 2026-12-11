@@ -73,7 +73,7 @@
     "hideWire": "Hide Wire Values"
   },
   "add": {
-    "curatedTab": "Popular Providers",
+    "curatedTab": "Official Provider Catalog",
     "customTab": "Custom Compatible",
     "goProxiesHint": "Using subscription proxies? Go to Local Proxies →",
     "showMore": "Show full catalog ({count})",
