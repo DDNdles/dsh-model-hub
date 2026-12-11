@@ -33,7 +33,7 @@
   },
   "form": {
     "displayName": "显示名称",
-    "baseURL": "(Base URL)",
+    "baseURL": "Base URL",
     "baseURLOptional": "接口地址（可选，默认使用官方）",
     "apiKey": "API Key",
     "apiKeyReplace": "API Key（已配置，留空保持不变）",
@@ -79,7 +79,7 @@
     "hideMore": "收起更多目录",
     "searchMorePlaceholder": "搜索其他官方供应商…",
     "confirmAdd": "添加供应商",
-    "customId": "路由 ID 英文/短横线",
+    "customId": "路由 ID",
     "customRequired": "请填写路由 ID 与接口地址 (Base URL)。",
     "createCustom": "创建自定义供应商"
   },

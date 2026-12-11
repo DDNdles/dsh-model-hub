@@ -109,8 +109,18 @@ export const MODEL_HUB_CSS = `
 .dmh-modal-scroll .dmh-model-row-main,
 .dmh-provider-list > .dmh-provider-list { gap: 10px; }
 
-.dmh-card { display: flex; flex-direction: column; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
+.dmh-card {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  transition: transform 220ms cubic-bezier(0.2, 0.75, 0.25, 1), background-color 140ms ease;
+}
 .dmh-card:last-child { border-bottom: none; }
+.dmh-card--dragging { opacity: 0.42; }
+.dmh-card--drop-target {
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: var(--dsw-radius-sm, 6px);
+}
 .dmh-card-head {
   display: flex;
   align-items: center;
@@ -121,7 +131,9 @@ export const MODEL_HUB_CSS = `
 }
 .dmh-card-head[draggable="true"] { cursor: grab; }
 .dmh-card-head[draggable="true"]:active { cursor: grabbing; }
-.dmh-card[ondragover] { transition: opacity 120ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .dmh-card { transition: none; }
+}
 .dmh-card-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; flex-wrap: wrap; }
 .dmh-card-name { font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .dmh-card-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--dsw-alias-label-tertiary); font-size: 12px; }

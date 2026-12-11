@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -155,6 +155,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     }
   });
   const [dragProvider, setDragProvider] = useState<string | undefined>();
+  const [dragOverProvider, setDragOverProvider] = useState<string | undefined>();
+  const providerElements = useRef(new Map<string, HTMLDivElement>());
+  const previousProviderTops = useRef<Map<string, number> | undefined>();
 
   useEffect(() => {
     try {
@@ -418,6 +421,32 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       return ai - bi;
     });
   }, [rows, providerOrder]);
+  useLayoutEffect(() => {
+    const previousTops = previousProviderTops.current;
+    if (!previousTops) return;
+    previousProviderTops.current = undefined;
+
+    const movedElements: HTMLDivElement[] = [];
+    for (const [provider, element] of providerElements.current) {
+      const previousTop = previousTops.get(provider);
+      if (previousTop === undefined) continue;
+      const offset = previousTop - element.getBoundingClientRect().top;
+      if (Math.abs(offset) < 1) continue;
+      element.style.transition = 'none';
+      element.style.transform = `translateY(${offset}px)`;
+      movedElements.push(element);
+    }
+    if (movedElements.length === 0) return;
+
+    void movedElements[0]!.offsetHeight;
+    const frame = window.requestAnimationFrame(() => {
+      for (const element of movedElements) {
+        element.style.transition = '';
+        element.style.transform = '';
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [configuredRows]);
   const openProviderEditor = (row: DirectoryRow) => {
     if (expandedProvider === row.provider) {
       setExpandedProvider(undefined);
@@ -699,8 +728,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   return (
     <div className="dmh-root">
       <div className="dmh-header">
-        <h2 className="dmh-title">{t('settings.title')}</h2>
-
         <div className="dmh-tabs" role="tablist">
           <button
             type="button"
@@ -777,17 +804,33 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
               return (
                 <div
                   key={row.provider}
-                  className="dmh-card"
+                  ref={(element) => {
+                    if (element) providerElements.current.set(row.provider, element);
+                    else providerElements.current.delete(row.provider);
+                  }}
+                  className={`dmh-card${dragProvider === row.provider ? ' dmh-card--dragging' : ''}${dragOverProvider === row.provider ? ' dmh-card--drop-target' : ''}`}
                   onDragOver={(event) => {
-                    if (dragProvider && dragProvider !== row.provider) event.preventDefault();
+                    if (dragProvider && dragProvider !== row.provider) {
+                      event.preventDefault();
+                      setDragOverProvider(row.provider);
+                    }
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setDragOverProvider((current) => current === row.provider ? undefined : current);
+                    }
                   }}
                   onDrop={(event) => {
                     event.preventDefault();
+                    setDragOverProvider(undefined);
                     if (!dragProvider || dragProvider === row.provider) return;
                     const next = [...configuredRows];
                     const from = next.findIndex((item) => item.provider === dragProvider);
                     const to = next.findIndex((item) => item.provider === row.provider);
                     if (from < 0 || to < 0) return;
+                    previousProviderTops.current = new Map(
+                      [...providerElements.current].map(([id, element]) => [id, element.getBoundingClientRect().top]),
+                    );
                     const [moved] = next.splice(from, 1);
                     next.splice(to, 0, moved!);
                     setProviderOrder(next.map((item) => item.provider));
@@ -799,19 +842,19 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                     draggable
                     onDragStart={(event) => {
                       setDragProvider(row.provider);
+                      setDragOverProvider(undefined);
                       event.dataTransfer.effectAllowed = 'move';
                       event.dataTransfer.setData('text/plain', row.provider);
                     }}
-                    onDragEnd={() => setDragProvider(undefined)}
+                    onDragEnd={() => {
+                      setDragProvider(undefined);
+                      setDragOverProvider(undefined);
+                    }}
                     onClick={() => openProviderEditor(row)}
                   >
                     <div className="dmh-card-head-left">
                       {proxyId ? <ProxyLogo id={proxyId} size={18} /> : null}
                       <span className="dmh-card-name">{row.displayName}</span>
-                      <div className="dmh-card-meta">
-                        {proxyId ? <span className="dmh-badge dmh-badge--accent">{t('badges.proxy')}</span> : null}
-                        {row.profile.api ? <span className="dmh-badge">{String(row.profile.api)}</span> : null}
-                      </div>
                     </div>
 
                     <div className="dmh-card-actions" onClick={(e) => e.stopPropagation()}>
