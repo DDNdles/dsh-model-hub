@@ -7,61 +7,7 @@ import {
   type ThinkingLevel,
 } from './types.js';
 
-export type ThinkingPresetId = 'off' | 'standard' | 'extended' | 'full' | 'deepseek' | 'anthropic' | 'gemini';
-
-export interface ThinkingPreset {
-  readonly id: ThinkingPresetId;
-  readonly labelZh: string;
-  readonly labelEn: string;
-  readonly efforts: ReasoningEffortsMap | undefined;
-}
-
 const GEMINI_ONLY_LEVELS: readonly ThinkingLevel[] = ['minimal', 'low', 'medium', 'high'];
-
-export const THINKING_PRESETS: readonly ThinkingPreset[] = [
-  {
-    id: 'off',
-    labelZh: '关闭',
-    labelEn: 'Off',
-    efforts: undefined,
-  },
-  {
-    id: 'standard',
-    labelZh: '标准',
-    labelEn: 'Standard',
-    efforts: { off: null, low: 'low', medium: 'medium', high: 'high' },
-  },
-  {
-    id: 'extended',
-    labelZh: '扩展 (+xHigh)',
-    labelEn: 'Extended',
-    efforts: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' },
-  },
-  {
-    id: 'full',
-    labelZh: '旗舰 (+Max)',
-    labelEn: 'Full (+Max)',
-    efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
-  },
-  {
-    id: 'deepseek',
-    labelZh: 'DeepSeek',
-    labelEn: 'DeepSeek',
-    efforts: { low: 'low', high: 'high', max: 'max' },
-  },
-  {
-    id: 'anthropic',
-    labelZh: 'Claude',
-    labelEn: 'Claude',
-    efforts: { low: 'low', medium: 'medium', high: 'high', max: 'max' },
-  },
-  {
-    id: 'gemini',
-    labelZh: 'Gemini',
-    labelEn: 'Gemini',
-    efforts: { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high' },
-  },
-];
 
 export interface UpstreamModelHint {
   readonly id?: string;
@@ -633,17 +579,6 @@ export function autoConfigureModelList(
   });
 
   return { models: nextModels, updatedCount, thinkingAdded, visionAdded, capacityFilled };
-}
-
-export function detectThinkingPreset(efforts?: ReasoningEffortsMap): ThinkingPresetId | 'custom' {
-  if (!efforts || Object.keys(efforts).length === 0) return 'off';
-  const keys = Object.keys(efforts).sort().join(',');
-  for (const preset of THINKING_PRESETS) {
-    if (!preset.efforts) continue;
-    const presetKeys = Object.keys(preset.efforts).sort().join(',');
-    if (keys === presetKeys) return preset.id;
-  }
-  return 'custom';
 }
 
 export function formatTokenCapacity(tokens?: number): string {

@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
-import { Button, IconSettingsOutlineRegular, IconTrashOutlineRegular, Input, Modal, Switch } from './ui-primitives.js';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Button, IconArrowLeft, IconSettingsOutlineRegular, IconTrashOutlineRegular, Input, Switch } from './ui-primitives.js';
 import {
   allowedLevelsForProtocol,
   applyAutoConfigToModel,
-  detectThinkingPreset,
   formatTokenCapacity,
   normalizeReasoningEffortsForProtocol,
   parseTokenCapacity,
-  THINKING_PRESETS,
 } from '../core/auto-config.js';
 import type { ModelDraft, ReasoningEffortsMap, ThinkingLevel } from '../core/types.js';
 
@@ -15,7 +13,7 @@ interface ModelRowProps {
   model: ModelDraft;
   disabled?: boolean;
   t: (key: string) => string;
-  onEdit: () => void;
+  onEdit: (trigger: HTMLButtonElement) => void;
   onRemove: () => void;
 }
 
@@ -24,7 +22,7 @@ export function ModelRowCompact({ model, disabled, t, onEdit, onRemove }: ModelR
   return (
     <div className="dmh-model-row">
       <div className="dmh-model-row-main">
-        <button className="dmh-model-id-col dmh-model-open" type="button" title={model.id} onClick={onEdit}>
+        <button className="dmh-model-id-col dmh-model-open" type="button" title={model.id} onClick={(event) => onEdit(event.currentTarget)}>
           <span className="dmh-model-name">{model.name || model.id}</span>
           {model.name && model.name !== model.id ? <span className="dmh-model-id">{model.id}</span> : null}
         </button>
@@ -34,7 +32,7 @@ export function ModelRowCompact({ model, disabled, t, onEdit, onRemove }: ModelR
           {levels.length ? <span className="dmh-badge dmh-model-levels">{levels.join(' · ')}</span> : null}
         </div>
         <div className="dmh-card-actions">
-          <Button variant="outline" size="sm" onClick={onEdit} aria-haspopup="dialog">
+          <Button variant="outline" size="sm" onClick={(event) => onEdit(event.currentTarget)}>
             <IconSettingsOutlineRegular size={14} />
             <span>{t(disabled ? 'models.view' : 'models.edit')}</span>
           </Button>
@@ -69,10 +67,12 @@ export function ModelEditor({ model, providerName, protocol, disabled, otherIds,
   const [contextText, setContextText] = useState(capacityText(model.contextWindow));
   const [outputText, setOutputText] = useState(capacityText(model.maxTokens));
   const [showWire, setShowWire] = useState(false);
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const isGemini = protocol === 'google-generative-ai';
   const efforts = draft.reasoningEfforts;
   const activeLevels = Object.keys(efforts ?? {}) as ThinkingLevel[];
-  const activePreset = detectThinkingPreset(efforts);
   const contextWindow = parseTokenCapacity(contextText);
   const maxTokens = parseTokenCapacity(outputText);
   const id = draft.id.trim();
@@ -108,20 +108,16 @@ export function ModelEditor({ model, providerName, protocol, disabled, otherIds,
   };
 
   return (
-    <Modal
-      open
-      placement="side"
-      title={model.name || model.id}
-      description={<><span>{providerName}</span><span aria-hidden="true"> / </span>{t('models.editTitle')}</>}
-      closeLabel={t('actions.close')}
-      onClose={onClose}
-      footer={
-        <div className="dmh-editor-actions">
-          <Button variant="ghost" onClick={onClose}>{t(disabled ? 'actions.close' : 'actions.cancel')}</Button>
-          {!disabled ? <Button variant="primary" disabled={!canApply} onClick={apply}>{t('models.apply')}</Button> : null}
-        </div>
-      }
-    >
+    <section className="dmh-model-editor" aria-labelledby={headingId}>
+      <header className="dmh-model-editor-header">
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          <IconArrowLeft size={14} />
+          {t('models.backToList')}
+        </Button>
+        <p>{providerName} / {t('models.editTitle')}</p>
+        <h2 id={headingId} ref={heading} tabIndex={-1}>{model.name || model.id}</h2>
+      </header>
+      <div className="dmh-model-editor-body">
       <section className="dmh-editor-section">
         <div className="dmh-editor-section-header">
           <h3>{t('models.identity')}</h3>
@@ -166,19 +162,6 @@ export function ModelEditor({ model, providerName, protocol, disabled, otherIds,
       <section className="dmh-editor-section">
         <div className="dmh-editor-section-header"><h3>{t('models.thinking')}</h3></div>
         <div className="dmh-field">
-          <span className="dmh-label">{t('models.thinkingPresets')}</span>
-          <div className="dmh-preset-bar">
-            {THINKING_PRESETS.filter((preset) => isGemini ? preset.id === 'off' || preset.id === 'gemini' : preset.id !== 'gemini').map((preset) => (
-              <Button key={preset.id} size="sm" disabled={disabled} aria-pressed={activePreset === preset.id}
-                onClick={() => updateEfforts(preset.efforts)}>
-                {preset.id === 'off' || preset.id === 'standard' || preset.id === 'extended' || preset.id === 'full'
-                  ? t(`models.presets.${preset.id}`)
-                  : preset.labelEn}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="dmh-field">
           <div className="dmh-row-between">
             <span className="dmh-label">{t('models.thinkingLevels')}</span>
             {!isGemini && activeLevels.length ? (
@@ -210,6 +193,13 @@ export function ModelEditor({ model, providerName, protocol, disabled, otherIds,
           </div>
         ) : null}
       </section>
-    </Modal>
+      </div>
+      {!disabled ? (
+        <footer className="dmh-editor-actions">
+          <Button variant="ghost" onClick={onClose}>{t('actions.cancel')}</Button>
+          <Button variant="primary" disabled={!canApply} onClick={apply}>{t('models.apply')}</Button>
+        </footer>
+      ) : null}
+    </section>
   );
 }

@@ -88,7 +88,7 @@
 
   <!-- Clean footer -->
   <rect x="338" y="240" width="266" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-dasharray="3 3" />
-  <text x="471" y="255" text-anchor="middle" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10" fill="#64748B">点击模型的「配置」，在独立侧栏编辑</text>
+  <text x="471" y="255" text-anchor="middle" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10" fill="#64748B">点击「配置」，在供应商面板内编辑模型</text>
 
   <defs>
     <linearGradient id="mh_pv_zh_blue" x1="0" y1="0" x2="1" y2="1">

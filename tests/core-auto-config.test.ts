@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAutoConfigToModel,
   autoConfigureModelList,
-  detectThinkingPreset,
   formatTokenCapacity,
   inferModelCapabilities,
   mergeModelHints,
@@ -134,9 +133,7 @@ describe('Smart auto-config engine (thinking + multimodal)', () => {
     expect(summary.visionAdded).toBe(3);
   });
 
-  it('detects thinking presets and formats/parses token capacities', () => {
-    expect(detectThinkingPreset(undefined)).toBe('off');
-    expect(detectThinkingPreset({ low: 'low', high: 'high', max: 'max' })).toBe('deepseek');
+  it('formats and parses token capacities', () => {
     expect(formatTokenCapacity(1_000_000)).toBe('1M');
     expect(formatTokenCapacity(128_000)).toBe('128K');
     expect(parseTokenCapacity('1M')).toBe(1_000_000);

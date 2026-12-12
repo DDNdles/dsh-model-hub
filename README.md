@@ -34,7 +34,7 @@
 </p>
 </div>
 
-面向 **DeepSeek Harness (DSH)** 的模型管理插件。设置页使用插件内置组件并跟随 DSH 主题。可跨供应商按名称或 ID 查找模型，在独立侧栏中编辑单个模型。内置 **11 个 Magpie 同款本地反代**（沿用 [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import) 的顺序），需登录的反代可保存并切换多个账号。
+面向 **DeepSeek Harness (DSH)** 的模型管理插件。设置页使用插件内置组件并跟随 DSH 主题。可跨供应商按名称或 ID 查找模型，在供应商面板里编辑单个模型。内置 **11 个 Magpie 同款本地反代**（沿用 [`dsh-session-import`](https://github.com/DDNdles/dsh-session-import) 的顺序），需登录的反代可保存并切换多个账号。
 
 <p align="center">
   <img alt="模型中心与反代导入界面预览" src="docs/preview.zh.svg" width="100%" />
@@ -51,7 +51,7 @@
 | **智能能力引擎与协议适配** | `src/core/auto-config.ts` + `types.ts` | 优先使用实时目录提供的思考档位、输入类型和容量；资料不全时再用本机目录和内置规则补全 |
 | **双栈反代运行时** | `src/host/opencode-runtime.ts` + `native-proxies.ts` | 纯 Node.js 24 运行时直接驱动 6 个 `@magpie-community/opencode-*-auth` 零依赖插件（覆盖 ZCode、Qoder、Qoder CN、WorkBuddy、WorkBuddy AI、Cursor、OpenCode、Kiro），并原生实现 Codex、Claude Code、Kimi Code 的 OAuth PKCE / 设备码登录、令牌自动续期与请求代理 |
 | **嵌入式本地网关与凭证库** | `src/host/gateway.ts` + `auth-store.ts` | 仅监听 `127.0.0.1` 的轻量流式反代网关（默认 `3497`，冲突自动回退），原生支持 SSE 流透传与 `/v1/models` 发现；自动只读扫描 Magpie / Codex / Claude Code / Kimi CLI 登录态，一键导入至插件独立凭证库 |
-| **模型设置页** | `src/client/ModelsHubSection.tsx` + `ProxyHubPanel.tsx` + `ModelRowCompact.tsx` | 提供「已配置 / 本地反代 / 添加供应商」、可搜索的模型列表，以及独立的模型配置侧栏 |
+| **模型设置页** | `src/client/ModelsHubSection.tsx` + `ProxyHubPanel.tsx` + `ModelRowCompact.tsx` | 提供「已配置 / 本地反代 / 添加供应商」、可搜索的模型列表，以及设置页内的模型配置视图 |
 
 <img alt="02" src=".github/assets/route-02.svg" width="100%" />
 
@@ -67,7 +67,7 @@
 
 ### 安装插件
 
-可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.13`。
+可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.14`。
 
 ```bash
 git clone https://github.com/DDNdles/dsh-model-hub.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **方式一：CLI / Web profile 安装**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.13.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.14.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,7 +89,7 @@ node scripts/verify-profile.mjs --profile web
 在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.13.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.14.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
@@ -97,7 +97,7 @@ node scripts/verify-profile.mjs --profile desktop
 
 > 从 `0.1.6` 或更早版本升级到 `0.1.7` 或更高版本后，本地反代 URL 增加了安装级安全 token。请在「本地反代」页对已同步的路由重新点击一次「同步模型」，以更新旧的 `baseURL`。
 
-1. 在 **已配置** 页找到供应商，再展开「模型」搜索或筛选。点击模型的「配置」，在侧栏修改基本信息、模型能力和思考设置。点击「应用到草稿」后，再在供应商面板保存。
+1. 在 **已配置** 页找到供应商，再展开「模型」搜索或筛选。点击模型的「配置」，在原位置修改基本信息、模型能力和思考档位。点击「应用到草稿」返回列表，再在供应商面板保存。
 2. 在 **本地反代 → 管理账号** 中添加、切换或移除账号。切换后，新请求使用所选账号，原有模型路由可继续使用。旧版的登录会自动保留。
 3. 点击 **同步模型** 读取当前账号的目录。若上游目录不可用，备用建议会注明来源，且不会默认选中。
 4. 在 **添加供应商** 页创建自定义兼容接口，并选择对应的官方协议。
@@ -132,7 +132,7 @@ dsh-model-hub/
 ├── src/
 │   ├── core/                     # 纯领域引擎：11 反代元数据（对齐 dsh-session-import）、思考与多模态自动推理引擎
 │   ├── host/                     # Cordis 插件入口、OpenCode 认证插件运行时、Codex/Claude/Kimi 原生反代、本地回环流式网关与 Typert RPC
-│   └── client/                   # 自有界面组件、模型配置侧栏、反代面板与供应商品牌图标
+│   └── client/                   # 自有界面组件、页内模型配置、反代面板与供应商品牌图标
 ├── locale/                       # 8 门 DSH 界面语言包（zh / en / ja / de / es / fr / pt / ru）
 ├── docs/                         # DSH 插件详情页文档与矢量预览图（DETAIL.zh.md / DETAIL.md / preview*.svg）
 ├── scripts/                      # build / verify / verify-profile

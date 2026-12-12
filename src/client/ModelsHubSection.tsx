@@ -121,6 +121,8 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const [catalogSearch, setCatalogSearch] = useState('');
   const [draftModels, setDraftModels] = useState<ModelDraft[]>([]);
   const [editingModelId, setEditingModelId] = useState<string>();
+  const modelEditTrigger = useRef<HTMLButtonElement>();
+  const modelSearchInput = useRef<HTMLInputElement>(null);
   const [draftBaseURL, setDraftBaseURL] = useState('');
   const [draftDisplayName, setDraftDisplayName] = useState('');
   const [draftApi, setDraftApi] = useState<string>('openai-completions');
@@ -722,6 +724,14 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
   const activeExpandedRow = configuredRows.find((r) => r.provider === expandedProvider);
   const editingModel = editingModelId === undefined ? undefined : draftModels.find((model) => model.id === editingModelId);
+  const closeModelEditor = () => {
+    setEditingModelId(undefined);
+    window.requestAnimationFrame(() => {
+      const trigger = modelEditTrigger.current;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else modelSearchInput.current?.focus({ preventScroll: true });
+    });
+  };
   const readOnlyModels = activeExpandedRow?.provider === 'deepseek-account' || !activeExpandedRow?.settingsNs
     ? activeExpandedRow?.catalogModels
     : undefined;
@@ -753,6 +763,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const renderModelSearch = () => (
     <div className="dmh-models-search">
       <Input
+        ref={modelSearchInput}
         icon={<IconSearchOutlineRegular size={14} />}
         value={modelSearch}
         aria-label={t('models.searchPlaceholder')}
@@ -786,7 +797,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
             role="tab"
             aria-selected={tab === 'proxies'}
             className={`dmh-tab ${tab === 'proxies' ? 'dmh-tab--active' : ''}`}
-            onClick={() => setTab('proxies')}
+            onClick={() => { setEditingModelId(undefined); setTab('proxies'); }}
           >
             {t('tabs.proxies')}
             <span className="dmh-badge dmh-badge--accent">11</span>
@@ -796,7 +807,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
             role="tab"
             aria-selected={tab === 'add'}
             className={`dmh-tab ${tab === 'add' ? 'dmh-tab--active' : ''}`}
-            onClick={() => setTab('add')}
+            onClick={() => { setEditingModelId(undefined); setTab('add'); }}
           >
             <IconPlusOutlineRegular size={13} />
             {t('tabs.add')}
@@ -969,6 +980,23 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
                   {isOpen && !isReadOnlyProvider ? (
                     <div className="dmh-card-body dmh-provider-panel">
+                      {providerSection === 'models' && editingModel ? (
+                        <ModelEditor
+                          key={editingModel.id}
+                          model={editingModel}
+                          providerName={row.displayName}
+                          protocol={draftApi}
+                          disabled={!writable}
+                          otherIds={draftModels.map((model) => model.id)}
+                          t={t}
+                          onClose={closeModelEditor}
+                          onApply={(updated) => {
+                            setDraftModels((current) => current.map((model) => model.id === editingModel.id ? updated : model));
+                            closeModelEditor();
+                          }}
+                        />
+                      ) : null}
+                      <div className="dmh-provider-overview" hidden={Boolean(editingModel)}>
                       <div className="dmh-provider-sections">
                         <Button variant={providerSection === 'models' ? 'outline' : 'ghost'} size="sm" aria-pressed={providerSection === 'models'} onClick={() => setProviderSection('models')}>
                           {t('models.section')}
@@ -1083,7 +1111,10 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                                 model={model}
                                 disabled={!writable}
                                 t={t}
-                                onEdit={() => setEditingModelId(model.id)}
+                                onEdit={(trigger) => {
+                                  modelEditTrigger.current = trigger;
+                                  setEditingModelId(model.id);
+                                }}
                                 onRemove={() => {
                                   setDraftModels((prev) => prev.filter((item) => item.id !== model.id));
                                 }}
@@ -1146,6 +1177,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                             {savingProvider ? t('actions.saving') : t('actions.save')}
                           </Button>
                         </div>
+                      </div>
                       </div>
                     </div>
                   ) : null}
@@ -1255,22 +1287,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       {renderSlot ? renderSlot('settings.models.footer', {}) : null}
 
       {/* Online Model Discovery Picker Modal */}
-      {tab === 'configured' && activeExpandedRow && editingModel ? (
-        <ModelEditor
-          key={`${activeExpandedRow.provider}/${editingModel.id}`}
-          model={editingModel}
-          providerName={activeExpandedRow.displayName}
-          protocol={draftApi}
-          disabled={!writable}
-          otherIds={draftModels.map((model) => model.id)}
-          t={t}
-          onClose={() => setEditingModelId(undefined)}
-          onApply={(updated) => {
-            setDraftModels((current) => current.map((model) => model.id === editingModel.id ? updated : model));
-            setEditingModelId(undefined);
-          }}
-        />
-      ) : null}
       <Modal
         open={discoverOpen}
         onClose={() => setDiscoverOpen(false)}

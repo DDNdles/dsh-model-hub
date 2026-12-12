@@ -44,18 +44,13 @@
     "edit": "Configure",
     "view": "View",
     "editTitle": "Model configuration",
+    "backToList": "Back to models",
     "apply": "Apply to draft",
     "identity": "Basic information",
     "capabilities": "Model capabilities",
     "imageInput": "Image input",
     "thinking": "Thinking settings",
     "duplicateId": "This provider already has a model with this ID.",
-    "presets": {
-      "off": "Off",
-      "standard": "Standard",
-      "extended": "Extended",
-      "full": "Full"
-    },
     "catalogSearch": "Search providers and their models…",
     "section": "Models",
     "connection": "Connection settings",
@@ -86,7 +81,6 @@
     "toggleVisionHint": "Toggle image multimodal input with one click",
     "toggleThinkingHint": "Expand thinking efforts and model details",
     "noThinking": "No thinking",
-    "thinkingPresets": "Quick Thinking Presets",
     "thinkingLevels": "Thinking Effort Levels",
     "editWire": "Wire Values",
     "hideWire": "Hide Wire Values"

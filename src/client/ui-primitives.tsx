@@ -14,6 +14,7 @@ function icon(paths: ReactNode) {
 }
 
 export const IconChevronDownOutlineRegular = icon(<path d="m6 9 6 6 6-6" />);
+export const IconArrowLeft = icon(<path d="M19 12H5m6-6-6 6 6 6" />);
 export const IconPlusOutlineRegular = icon(<path d="M12 5v14M5 12h14" />);
 export const IconSearchOutlineRegular = icon(<><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" /></>);
 export const IconTrashOutlineRegular = icon(<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />);
@@ -74,10 +75,9 @@ interface ModalProps {
   footer?: ReactNode;
   tone?: 'warning';
   className?: string;
-  placement?: 'center' | 'side';
 }
 
-export function Modal({ open, title, description, closeLabel, onClose, children, footer, tone, className = '', placement = 'center' }: ModalProps) {
+export function Modal({ open, title, description, closeLabel, onClose, children, footer, tone, className = '' }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
   const descriptionId = useId();
@@ -98,7 +98,7 @@ export function Modal({ open, title, description, closeLabel, onClose, children,
   return (
     <dialog
       ref={dialogRef}
-      className={`dmh-dialog dmh-dialog--${placement} ${tone ? `dmh-dialog--${tone}` : ''} ${className}`}
+      className={`dmh-dialog ${tone ? `dmh-dialog--${tone}` : ''} ${className}`}
       aria-labelledby={headingId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}

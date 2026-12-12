@@ -44,18 +44,13 @@
     "edit": "配置",
     "view": "查看",
     "editTitle": "模型配置",
+    "backToList": "返回模型列表",
     "apply": "应用到草稿",
     "identity": "基本信息",
     "capabilities": "模型能力",
     "imageInput": "图片输入",
     "thinking": "思考设置",
     "duplicateId": "此供应商已存在相同的模型 ID。",
-    "presets": {
-      "off": "关闭",
-      "standard": "标准",
-      "extended": "扩展",
-      "full": "旗舰"
-    },
     "catalogSearch": "搜索供应商、模型名称或 ID…",
     "section": "模型",
     "connection": "连接设置",
@@ -86,7 +81,6 @@
     "toggleVisionHint": "一键切换图片多模态输入",
     "toggleThinkingHint": "展开配置思考强度与模型详情",
     "noThinking": "无思考",
-    "thinkingPresets": "快捷思考预设",
     "thinkingLevels": "思考强度档位（点击勾选）",
     "editWire": "高级映射值",
     "hideWire": "隐藏映射值"
