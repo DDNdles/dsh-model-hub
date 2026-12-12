@@ -7,7 +7,7 @@ import ja from '../../locale/ja.json' with { type: 'json' };
 import pt from '../../locale/pt.json' with { type: 'json' };
 import ru from '../../locale/ru.json' with { type: 'json' };
 import zh from '../../locale/zh.json' with { type: 'json' };
-import { flattenDictionary } from './locale.js';
+import { flattenDictionary, type LocaleDictionary } from './locale.js';
 import { ModelsHubSection } from './ModelsHubSection.js';
 import { MODEL_HUB_CSS } from './styles.js';
 
@@ -27,18 +27,21 @@ export const inject = [
 ];
 
 export function apply(ctx: any) {
-  ctx.effect(() =>
-    ctx.locale.register(NS, {
-      de: flattenDictionary(de),
-      en: flattenDictionary(en),
-      es: flattenDictionary(es),
-      fr: flattenDictionary(fr),
-      ja: flattenDictionary(ja),
-      pt: flattenDictionary(pt),
-      ru: flattenDictionary(ru),
-      zh: flattenDictionary(zh),
-    }),
-  );
+  ctx.effect(() => {
+    const english = flattenDictionary(en);
+    const withEnglishFallback = (dictionary: LocaleDictionary) =>
+      ({ ...english, ...flattenDictionary(dictionary) });
+    return ctx.locale.register(NS, {
+      de: withEnglishFallback(de),
+      en: english,
+      es: withEnglishFallback(es),
+      fr: withEnglishFallback(fr),
+      ja: withEnglishFallback(ja),
+      pt: withEnglishFallback(pt),
+      ru: withEnglishFallback(ru),
+      zh: withEnglishFallback(zh),
+    });
+  });
   const t = ctx.locale.bind(NS);
 
   ctx.effect(() => {

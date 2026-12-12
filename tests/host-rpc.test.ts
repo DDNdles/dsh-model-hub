@@ -37,6 +37,9 @@ describe('ModelHubRpcService authorization and routing', () => {
       await expect(rpc.call('saveApiKey', { providerId: 'kimi-code', key: 'sk-test' }, ac.signal)).rejects.toThrow(
         /Only the session owner/,
       );
+      await expect(rpc.call('selectAccount', { providerId: 'kimi-code', accountId: 'test' }, ac.signal)).rejects.toThrow(
+        /Only the session owner/,
+      );
 
       root.invocation.peer = { principal: { kind: 'owner' }, interactions: 'answer' };
       const saved = await rpc.call('saveApiKey', { providerId: 'kimi-code', key: 'sk-test-123' }, ac.signal);

@@ -1,4 +1,4 @@
-export const PLUGIN_VERSION = '0.1.9';
+export const PLUGIN_VERSION = '0.1.12';
 
 export const PROXY_PROVIDER_IDS = [
   'codex',
@@ -278,7 +278,15 @@ export interface DetectedLocalAuth {
   readonly accountHint?: string;
 }
 
+export interface ProxyAccountView {
+  readonly id: string;
+  readonly index: number;
+  readonly label?: string;
+  readonly active: boolean;
+}
+
 export interface ProxyProviderStatus {
+  readonly accounts: readonly ProxyAccountView[];
   readonly meta: ProxyProviderMetadata;
   readonly connected: boolean;
   readonly accountLabel?: string;
@@ -315,6 +323,7 @@ export interface DiscoveredProxyModel {
   readonly compat?: Record<string, unknown>;
   readonly free?: boolean;
   readonly recommended?: boolean;
+  readonly fallback?: boolean;
   readonly autoConfigured: boolean;
 }
 

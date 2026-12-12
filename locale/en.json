@@ -41,6 +41,10 @@
     "selectedProvider": "Selected Provider"
   },
   "models": {
+    "catalogSearch": "Search providers and their models…",
+    "section": "Models",
+    "connection": "Connection settings",
+    "showMore": "Show more ({remaining} remaining)",
     "searchPlaceholder": "Search model name or ID…",
     "filter": {
       "all": "All",
@@ -84,6 +88,13 @@
     "createCustom": "Create Custom Provider"
   },
   "proxy": {
+    "accounts": "Accounts",
+    "accountsHint": "New requests use the active account and keep the same model route. If the browser reuses your previous sign-in, open the authorization link in a private window.",
+    "catalogFallback": "Could not read the live model catalog. These suggestions may not be available to your account.",
+    "accountNumber": "Account {number}",
+    "activeAccount": "Active",
+    "useAccount": "Use account",
+    "addAccount": "Add another account",
     "loading": "Scanning 11 local reverse-proxy adapters…",
     "gatewayTitle": "Embedded Proxy Gateway",
     "gatewayStarting": "Starting…",

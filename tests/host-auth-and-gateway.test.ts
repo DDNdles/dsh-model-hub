@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModelHubService } from '../src/host/service.js';
 
 const tempDirs: string[] = [];
@@ -20,6 +20,74 @@ afterEach(() => {
 });
 
 describe('ModelHubService local auth import and loopback gateway', () => {
+  it('migrates a legacy login, keeps several accounts and persists the active selection', async () => {
+    const dataDir = makeTempDir('dmh-accounts-');
+    fs.writeFileSync(path.join(dataDir, 'auth.json'), JSON.stringify({
+      codex: { type: 'oauth', access: 'access-first', accountId: 'first' },
+      workbuddy: { type: 'oauth', source: 'desktop', accountId: 'local-app' },
+    }));
+    const service = new ModelHubService({}, { dataDir, homeDir: dataDir, disableGateway: true });
+    try {
+      const store = service.authStore;
+      const first = store.getActiveAccountId('codex')!;
+      expect(store.getForProvider('workbuddy')?.source).toBe('desktop');
+      service.saveApiKey('codex', 'second');
+      const second = store.getActiveAccountId('codex')!;
+      service.selectAccount('codex', first);
+      store.updateAccount('codex', second, { type: 'api', key: 'rotated-second' });
+      expect(store.getForProvider('codex')?.access).toBe('access-first');
+      expect(service.authStore.listAccounts('codex')).toHaveLength(2);
+
+      const restarted = new ModelHubService({}, { dataDir, homeDir: dataDir, disableGateway: true });
+      try {
+        expect(restarted.authStore.getActiveAccountId('codex')).toBe(first);
+        expect(restarted.authStore.getForProvider('codex', second)?.key).toBe('rotated-second');
+        restarted.signOut('codex', first);
+        expect(restarted.authStore.getActiveAccountId('codex')).toBe(second);
+        restarted.saveApiKey('codex', 'rotated-second');
+        expect(restarted.authStore.listAccounts('codex')).toHaveLength(1);
+      } finally {
+        await restarted.dispose();
+      }
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it('reads the native model catalog of the selected account and uses its capability metadata', async () => {
+    const dataDir = makeTempDir('dmh-live-models-');
+    const service = new ModelHubService({}, { dataDir, homeDir: dataDir, disableGateway: true });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(String(url)).toMatch(/codex\/models\?client_version=/);
+      const headers = new Headers(init?.headers);
+      const first = headers.get('authorization') === 'Bearer first-codex';
+      return Response.json({ models: [
+        { slug: 'hidden', visibility: 'hide' },
+        {
+          slug: first ? 'gpt-6.3-astra' : 'account-only-model',
+          display_name: first ? 'Astra' : 'Account Only',
+          supported_reasoning_levels: [{ effort: 'high' }],
+          context_window: 500_000,
+          input_modalities: ['text'],
+        },
+      ] });
+    });
+    try {
+      service.saveApiKey('codex', 'first-codex');
+      const firstId = service.authStore.getActiveAccountId('codex')!;
+      service.saveApiKey('codex', 'second-codex');
+      expect((await service.discoverProxyModels('codex')).map((model) => model.id)).toEqual(['account-only-model']);
+      service.selectAccount('codex', firstId);
+      const models = await service.discoverProxyModels('codex');
+      expect(models).toHaveLength(1);
+      expect(models[0]).toMatchObject({ id: 'gpt-6.3-astra', name: 'Astra', contextWindow: 500_000, input: ['text'], reasoningEfforts: { high: 'high' } });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchMock.mockRestore();
+      await service.dispose();
+    }
+  });
+
   it('detects and imports local Magpie and CLI credentials without mutating source files', async () => {
     const fakeHome = makeTempDir('dmh-home-');
     const dataDir = makeTempDir('dmh-data-');

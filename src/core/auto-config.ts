@@ -72,6 +72,61 @@ export interface UpstreamModelHint {
   readonly inputModalities?: readonly string[];
   readonly contextWindow?: number;
   readonly maxTokens?: number;
+  readonly adaptiveThinking?: boolean;
+}
+
+function modelObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function modelLimit(...values: unknown[]): number | undefined {
+  return values.find((value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0);
+}
+
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
+}
+
+export function readUpstreamModelHint(value: unknown): UpstreamModelHint {
+  const model = modelObject(value);
+  const capabilities = modelObject(model?.capabilities);
+  const limits = modelObject(model?.limit);
+  const variants = modelObject(model?.variants);
+  const capabilityEffort = modelObject(capabilities?.effort);
+  const thinking = modelObject(capabilities?.thinking);
+  const adaptive = modelObject(modelObject(thinking?.types)?.adaptive)?.supported;
+  const imageSupport = modelObject(capabilities?.image_input)?.supported;
+  const levels = model?.supported_reasoning_levels ?? model?.supportedReasoningLevels ??
+    modelObject(model?.effort)?.supported_levels ?? capabilities?.supported_reasoning_efforts;
+  const efforts = stringList(model?.efforts) ?? (Array.isArray(levels)
+    ? levels.flatMap((entry) => {
+      const effort = modelObject(entry)?.effort ?? entry;
+      return typeof effort === 'string' ? [effort] : [];
+    })
+    : capabilityEffort ? Object.keys(capabilityEffort).filter((key) => modelObject(capabilityEffort[key])?.supported === true)
+    : variants ? Object.keys(variants) : undefined);
+  return {
+    efforts,
+    reasoning: typeof model?.reasoning === 'boolean' ? model.reasoning : thinking?.supported === false ? false : undefined,
+    images: typeof model?.images === 'boolean' ? model.images : typeof imageSupport === 'boolean' ? imageSupport : undefined,
+    inputModalities: stringList(model?.inputModalities ?? model?.input_modalities ??
+      modelObject(model?.modalities)?.input ?? capabilities?.input_modalities),
+    contextWindow: modelLimit(model?.contextWindow, model?.context_window, model?.context_length, model?.max_input_tokens, capabilities?.context_length, limits?.context, model?.inputTokenLimit),
+    maxTokens: modelLimit(model?.maxTokens, model?.max_output_tokens, model?.max_tokens, capabilities?.max_output_tokens, limits?.output, model?.outputTokenLimit),
+    adaptiveThinking: typeof adaptive === 'boolean' ? adaptive : undefined,
+  };
+}
+
+export function mergeModelHints(primary: UpstreamModelHint, fallback?: UpstreamModelHint): UpstreamModelHint {
+  return {
+    efforts: primary.efforts ?? (primary.reasoning === false ? undefined : fallback?.efforts),
+    reasoning: primary.reasoning ?? fallback?.reasoning,
+    inputModalities: primary.inputModalities ?? (primary.images === undefined ? fallback?.inputModalities : undefined),
+    images: primary.images ?? fallback?.images,
+    contextWindow: primary.contextWindow ?? fallback?.contextWindow,
+    maxTokens: primary.maxTokens ?? fallback?.maxTokens,
+    adaptiveThinking: primary.adaptiveThinking ?? fallback?.adaptiveThinking,
+  };
 }
 
 export interface InferredModelConfig {
@@ -96,6 +151,22 @@ interface ModelFamilyRule {
 }
 
 const MODEL_FAMILY_RULES: readonly ModelFamilyRule[] = [
+  {
+    name: 'deepseek-flash',
+    pattern: /(?:^|[/:])deepseek[-_.](?:flash|v4\.1[-_.]flash|v4[-_.]flash(?:[-_.]vision[-_.]exp)?)(?:$|[-_.:])/i,
+    efforts: ['low', 'high', 'max'],
+    vision: true,
+    contextWindow: 1_048_576,
+    maxTokens: 393_216,
+  },
+  {
+    name: 'deepseek-v4-pro',
+    pattern: /(?:^|[/:])deepseek[-_.]v4[-_.]pro(?:$|[-_.:])/i,
+    efforts: ['low', 'high', 'max'],
+    vision: false,
+    contextWindow: 1_048_576,
+    maxTokens: 393_216,
+  },
   // DeepSeek V4 / Flash / R1 / Reasoner / V3.2
   {
     name: 'deepseek-v4',
@@ -123,10 +194,29 @@ const MODEL_FAMILY_RULES: readonly ModelFamilyRule[] = [
     maxTokens: 32_768,
   },
 
-  // OpenAI GPT-6 / GPT-5 / Codex / o-series
+  {
+    name: 'openai-gpt6-astra-sol',
+    pattern: /(?:^|[/:])gpt-6(?:\.2)?-(?:astra|sol)(?:$|[-_.:])/i,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    vision: true,
+    contextWindow: 1_050_000,
+    maxTokens: 128_000,
+    strictMode: true,
+  },
+  {
+    name: 'openai-gpt6-terra-luna',
+    pattern: /(?:^|[/:])gpt-6(?:\.1-terra|-luna)(?:$|[-_.:])/i,
+    efforts: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+    offWire: 'none',
+    vision: true,
+    contextWindow: 1_050_000,
+    maxTokens: 128_000,
+    strictMode: true,
+  },
+  // OpenAI GPT-5 / Codex / o-series
   {
     name: 'openai-gpt6-gpt5',
-    pattern: /\b(gpt-6|gpt-5|codex)/i,
+    pattern: /(?:^|[/:])(?:gpt-5(?:$|[.:-])|codex-mini-latest(?:$|[:]))/i,
     efforts: ['off', 'low', 'medium', 'high', 'xhigh'],
     offWire: 'none',
     vision: true,
@@ -151,6 +241,15 @@ const MODEL_FAMILY_RULES: readonly ModelFamilyRule[] = [
     maxTokens: 32_768,
   },
 
+  {
+    name: 'claude-5',
+    pattern: /(?:^|[/:.])claude[-_.](?:(?:fable|mythos)[-_.]5[-_.]2|(?:opus|sonnet|haiku)[-_.]5[-_.]5)(?:$|[-_.:])/i,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    vision: true,
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    adaptiveThinking: true,
+  },
   // Anthropic Claude 4.x / 3.7 / Qoder aliases (smodel / cmodel)
   {
     name: 'claude-4-plus',
@@ -178,6 +277,14 @@ const MODEL_FAMILY_RULES: readonly ModelFamilyRule[] = [
     maxTokens: 8_192,
   },
 
+  {
+    name: 'gemini-4',
+    pattern: /(?:^|[/:])gemini-4-(?:carbon|neon|hydrogen)(?:$|[-_.:])/i,
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    vision: true,
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+  },
   // Google Gemini 2.5 / 3
   {
     name: 'gemini-25-3',
@@ -252,6 +359,12 @@ const MODEL_FAMILY_RULES: readonly ModelFamilyRule[] = [
     maxTokens: 65_536,
   },
 
+  {
+    name: 'kimi-k3',
+    pattern: /(?:^|[/:])kimi-k3(?:\.1-pro(?:-highspeed)?)?(?:$|[-_:])/i,
+    vision: true,
+    contextWindow: 1_000_000,
+  },
   // Kimi K2.5 / K2 Thinking / Kimi Code
   {
     name: 'kimi-k25',
@@ -379,9 +492,9 @@ export function inferModelCapabilities(
 
   // 1. Reasoning efforts: prefer explicit upstream list, else family rule, else generic reasoning flag
   let reasoningEfforts: ReasoningEffortsMap | undefined;
-  if (hint?.efforts && hint.efforts.length > 0) {
+  if (hint?.efforts !== undefined) {
     reasoningEfforts = buildEffortsFromList(hint.efforts, protocol, 'none');
-  } else if (matched?.efforts && matched.efforts.length > 0) {
+  } else if (hint?.reasoning !== false && matched?.efforts && matched.efforts.length > 0) {
     reasoningEfforts = buildEffortsFromList(matched.efforts, protocol, matched.offWire ?? null);
   } else if (hint?.reasoning === true) {
     reasoningEfforts = normalizeReasoningEffortsForProtocol(
@@ -394,12 +507,12 @@ export function inferModelCapabilities(
 
   // 2. Modalities (Vision / Image input)
   let hasImage = false;
-  if (hint?.inputModalities && hint.inputModalities.length > 0) {
+  if (hint?.inputModalities !== undefined) {
     hasImage = hint.inputModalities.some((m) => m.toLowerCase() === 'image');
   } else if (typeof hint?.images === 'boolean') {
     hasImage = hint.images;
-  } else if (matched?.vision === true || VISION_NAME_PATTERN.test(cleanId)) {
-    hasImage = true;
+  } else {
+    hasImage = matched?.vision ?? VISION_NAME_PATTERN.test(cleanId);
   }
   const input: Modality[] = hasImage ? ['text', 'image'] : ['text'];
 
@@ -417,7 +530,7 @@ export function inferModelCapabilities(
   let compat: Record<string, unknown> | undefined;
   if (protocol === 'openai-responses' && matched?.strictMode) {
     compat = { supportsStrictMode: true };
-  } else if (protocol === 'anthropic-messages' && matched?.adaptiveThinking && reasoningEfforts) {
+  } else if (protocol === 'anthropic-messages' && (hint?.adaptiveThinking ?? matched?.adaptiveThinking) && reasoningEfforts) {
     compat = { forceAdaptiveThinking: true };
   }
 
@@ -427,7 +540,7 @@ export function inferModelCapabilities(
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(compat ? { compat } : {}),
-    matchedRule: hint?.efforts?.length ? 'upstream-metadata' : (matched?.name ?? 'default'),
+    matchedRule: hint?.efforts !== undefined ? 'upstream-metadata' : (matched?.name ?? 'default'),
   };
 }
 

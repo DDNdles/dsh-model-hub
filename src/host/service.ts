@@ -18,7 +18,7 @@ import {
   type ProxyProviderId,
   type ProxyProviderStatus,
 } from '../core/types.js';
-import { extractAccountLabel, ModelHubAuthStore } from './auth-store.js';
+import { extractAccountLabel, hasCredential, ModelHubAuthStore } from './auth-store.js';
 import { LocalProxyGateway, type LaunchTicketResult } from './gateway.js';
 import { NativeProxyRuntime } from './native-proxies.js';
 import { OpenCodePluginRuntime } from './opencode-runtime.js';
@@ -259,6 +259,7 @@ export class ModelHubService {
         return {
           meta,
           connected,
+          accounts: this.authStore.listAccounts(id),
           ...(accountLabel ? { accountLabel } : {}),
           ...(authKind ? { authKind } : {}),
           syncedToDsh: Boolean(dshRoute),
@@ -311,9 +312,18 @@ export class ModelHubService {
     return { ok: true, accountLabel: 'API Key' };
   }
 
-  signOut(providerId: ProxyProviderId): { ok: boolean } {
+  selectAccount(providerId: ProxyProviderId, accountId: string): { ok: boolean } {
+    this.authStore.selectAccount(providerId, accountId);
     this.lastErrors.delete(providerId);
-    this.authStore.removeForProvider(providerId);
+    return { ok: true };
+  }
+
+  signOut(providerId: ProxyProviderId, accountId = this.authStore.getActiveAccountId(providerId)): { ok: boolean } {
+    this.lastErrors.delete(providerId);
+    if (accountId) {
+      this.authStore.removeForProvider(providerId, accountId);
+      this.opencodeRuntime.forgetAccount(providerId, accountId);
+    }
     return { ok: true };
   }
 
@@ -398,7 +408,10 @@ export class ModelHubService {
           void started
             .callback()
             .then((result) => {
+              if (this.authSessions.get(sessionId) !== active) return;
               if (result.ok) {
+                if (!result.credential) throw new Error('No credentials were returned.');
+                this.authStore.setForProvider(providerId, result.credential);
                 active.view = {
                   ...active.view,
                   status: 'completed',
@@ -413,6 +426,7 @@ export class ModelHubService {
               }
             })
             .catch((err) => {
+              if (this.authSessions.get(sessionId) !== active) return;
               active.view = {
                 ...active.view,
                 status: 'failed',
@@ -479,12 +493,8 @@ export class ModelHubService {
               };
               return;
             }
-            if (res && typeof res === 'object' && (res.type === 'success' || res.access || res.refresh || res.key)) {
-              this.authStore.setForProvider(providerId, {
-                ...res,
-                type: res.key ? 'api' : 'oauth',
-              });
-            }
+            if (!res || typeof res !== 'object' || !hasCredential(res)) throw new Error('No credentials were returned.');
+            this.authStore.setForProvider(providerId, { ...res, type: res.key ? 'api' : 'oauth' });
             const stored = this.authStore.getForProvider(providerId);
             active.view = {
               ...active.view,
@@ -533,6 +543,7 @@ export class ModelHubService {
     }
 
     const res = (await active.callback(code)) as Record<string, unknown> | undefined;
+    if (this.authSessions.get(sessionId) !== active || active.view.status === 'cancelled') return active.view;
     if (res?.ok === false || res?.type === 'failed') {
       active.view = {
         ...active.view,
@@ -542,11 +553,13 @@ export class ModelHubService {
       return active.view;
     }
 
-    if (res && (res.type === 'success' || res.access || res.refresh || res.key)) {
-      this.authStore.setForProvider(active.view.providerId, {
-        ...res,
-        type: res.key ? 'api' : 'oauth',
-      });
+    if (PROXY_PROVIDER_METADATA[active.view.providerId].backend === 'opencode-plugin') {
+      if (!res || !hasCredential(res)) throw new Error('No credentials were returned.');
+      this.authStore.setForProvider(active.view.providerId, { ...res, type: res.key ? 'api' : 'oauth' });
+    } else {
+      const credential = res?.credential;
+      if (!credential || typeof credential !== 'object') throw new Error('No credentials were returned.');
+      this.authStore.setForProvider(active.view.providerId, { ...credential });
     }
     const stored = this.authStore.getForProvider(active.view.providerId);
     active.view = {
@@ -594,11 +607,12 @@ export class ModelHubService {
     providerId: ProxyProviderId,
     selectedModels: readonly ModelDraft[],
     displayNameOverride?: string,
+    alreadyConfigured = false,
   ): Promise<{ routeId: string; profile: Record<string, unknown> }> {
     await this.ensureGatewayStarted();
     const meta = PROXY_PROVIDER_METADATA[providerId];
     const baseURL = this.gateway.providerBaseUrl(providerId, meta.apiPath);
-    const autoSummary = this.getPreferences().autoConfigureOnImport
+    const autoSummary = !alreadyConfigured && this.getPreferences().autoConfigureOnImport
       ? autoConfigureModelList(selectedModels, meta.protocol, this.authStore.getLocalModelHints(), false)
       : { models: [...selectedModels] };
 

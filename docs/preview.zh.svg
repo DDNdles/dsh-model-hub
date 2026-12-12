@@ -10,7 +10,7 @@
   <rect x="34" y="58" width="258" height="154" rx="10" fill="#F8FAFF" stroke="#E2E8F8" />
   <circle cx="48" cy="76" r="5" fill="#16A34A" fill-opacity="0.2" />
   <circle cx="48" cy="76" r="3" fill="#16A34A" />
-  <text x="60" y="80" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="600" fill="#1E293B">精选常用供应商 · 本地反代网关</text>
+  <text x="60" y="80" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="600" fill="#1E293B">本地反代 · 多账号管理</text>
 
   <!-- Selected proxy group row -->
   <rect x="44" y="92" width="238" height="32" rx="8" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.2" />
@@ -55,7 +55,7 @@
   <rect x="338" y="66" width="266" height="36" rx="8" fill="#F8FAFC" stroke="#E2E8F0" />
   <circle cx="353" cy="84" r="5" fill="#10B981" fill-opacity="0.2" />
   <circle cx="353" cy="84" r="2.5" fill="#10B981" />
-  <text x="365" y="88" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#475569">自动推理思考强度 · 多模态开关 · 协议兼容</text>
+  <text x="365" y="88" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#475569">搜索供应商、模型名称或 ID…</text>
 
   <!-- Compact model table card -->
   <rect x="338" y="114" width="266" height="114" rx="9" fill="#FFFFFF" stroke="#E2E8F0" />
@@ -88,7 +88,7 @@
 
   <!-- Clean footer -->
   <rect x="338" y="240" width="266" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-dasharray="3 3" />
-  <text x="471" y="255" text-anchor="middle" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10" fill="#64748B">紧凑可搜索 · 单行一键配置 · 卸载即恢复原生</text>
+  <text x="471" y="255" text-anchor="middle" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10" fill="#64748B">模型与连接设置分开 · 优先同步实时目录</text>
 
   <defs>
     <linearGradient id="mh_pv_zh_blue" x1="0" y1="0" x2="1" y2="1">

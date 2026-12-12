@@ -106,6 +106,8 @@ export const MODEL_HUB_CSS = `
 
 /* Configured provider rows */
 .dmh-provider-list { display: flex; flex-direction: column; gap: 0; }
+.dmh-provider-browser, .dmh-account-list { display: flex; flex-direction: column; gap: 12px; }
+.dmh-account-list > button { align-self: flex-start; }
 .dmh-modal-scroll .dmh-model-row-main,
 .dmh-provider-list > .dmh-provider-list { gap: 10px; }
 
@@ -116,6 +118,9 @@ export const MODEL_HUB_CSS = `
   transition: transform 220ms cubic-bezier(0.2, 0.75, 0.25, 1), background-color 140ms ease;
 }
 .dmh-card:last-child { border-bottom: none; }
+.dmh-card--open .dmh-card-name { font-weight: 600; }
+.dmh-provider-chevron { display: inline-flex; }
+.dmh-provider-chevron--open { transform: rotate(180deg); }
 .dmh-card--dragging { opacity: 0.42; }
 .dmh-card--drop-target {
   background: var(--dsw-alias-bg-module-platform);
@@ -147,6 +152,13 @@ export const MODEL_HUB_CSS = `
   flex-direction: column;
   gap: 12px;
 }
+.dmh-provider-panel {
+  margin-inline-start: 14px;
+  border-inline-start: 2px solid var(--dsw-alias-border-l2);
+}
+.dmh-provider-sections { display: flex; flex-wrap: wrap; gap: 6px; }
+.dmh-provider-save { display: flex; justify-content: flex-end; }
+.dmh-model-add { flex: 1; min-width: 0; }
 
 .dmh-dot { display: none; }
 
@@ -202,8 +214,9 @@ export const MODEL_HUB_CSS = `
 .dmh-row-error { margin: 0; width: 100%; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
 
 /* Models list */
-.dmh-models-toolbar { display: flex; align-items: center; gap: 8px; padding: 0 0 10px; }
-.dmh-models-search { flex: 1; min-width: 0; }
+.dmh-models-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dmh-models-search { flex: 1 1 180px; min-width: 0; }
+.dmh-model-empty { padding: 14px; text-align: center; }
 .dmh-models-scroll, .dmh-modal-scroll { display: flex; flex-direction: column; max-height: 360px; overflow: auto; }
 .dmh-model-row { display: flex; flex-direction: column; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 .dmh-model-row:last-child { border-bottom: none; }

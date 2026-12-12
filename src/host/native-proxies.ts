@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { inferModelCapabilities } from '../core/auto-config.js';
+import { inferModelCapabilities, mergeModelHints, readUpstreamModelHint } from '../core/auto-config.js';
 import {
   PROXY_PROVIDER_METADATA,
   type DiscoveredProxyModel,
@@ -13,6 +13,7 @@ const CODEX_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
 const CODEX_AUTHORIZE_URL = 'https://auth.openai.com/oauth/authorize';
 const CODEX_TOKEN_URL = 'https://auth.openai.com/oauth/token';
 const CODEX_API_BASE = 'https://chatgpt.com/backend-api/codex';
+const CODEX_CATALOG_CLIENT_VERSION = '0.171.0';
 
 const CLAUDE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const CLAUDE_AUTHORIZE_URL = 'https://claude.ai/oauth/authorize';
@@ -49,11 +50,13 @@ export interface NativeAuthStartResult {
   readonly userCode?: string;
   readonly method: 'auto' | 'code';
   readonly directApiKey?: boolean;
-  readonly callback?: (code?: string) => Promise<{ ok: boolean; accountLabel?: string; error?: string }>;
+  readonly callback?: (code?: string) => Promise<{ ok: boolean; credential?: StoredAuthRecord; accountLabel?: string; error?: string }>;
   readonly cleanup?: () => void;
 }
 
 const CODEX_DEFAULT_MODELS = [
+  { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
+  { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' },
   { id: 'gpt-5.4', name: 'GPT-5.4 (Codex)' },
   { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex' },
   { id: 'gpt-5.2-codex', name: 'GPT-5.2 Codex' },
@@ -63,17 +66,17 @@ const CODEX_DEFAULT_MODELS = [
 ] as const;
 
 const CLAUDE_DEFAULT_MODELS = [
+  { id: 'claude-fable-5-2', name: 'Claude Fable 5.2' },
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
   { id: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
   { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
-  { id: 'claude-opus-4-5-20251101', name: 'Claude Opus 4.5' },
-  { id: 'claude-sonnet-4-5-20250929', name: 'Claude Sonnet 4.5' },
   { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5' },
 ] as const;
 
 const KIMI_DEFAULT_MODELS = [
   { id: 'kimi-for-coding', name: 'Kimi For Coding' },
-  { id: 'kimi-k2.5', name: 'Kimi K2.5' },
-  { id: 'kimi-k2-thinking', name: 'Kimi K2 Thinking' },
 ] as const;
 
 export class NativeProxyRuntime {
@@ -271,15 +274,15 @@ export class NativeProxyRuntime {
           const accountId = typeof authClaim?.chatgpt_account_id === 'string' ? authClaim.chatgpt_account_id : undefined;
           const email = typeof profileClaim?.email === 'string' ? profileClaim.email : undefined;
 
-          this.authStore.setForProvider('codex', {
+          const credential: StoredAuthRecord = {
             type: 'oauth',
             access,
             ...(refresh ? { refresh } : {}),
             expires: Date.now() + expiresIn * 1000,
             ...(accountId ? { accountId } : {}),
             ...(email ? { email } : {}),
-          });
-          return { ok: true, accountLabel: email || accountId || 'ChatGPT OAuth' };
+          };
+          return { ok: true, credential, accountLabel: email || accountId || 'ChatGPT OAuth' };
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         } finally {
@@ -335,14 +338,14 @@ export class NativeProxyRuntime {
         const account = (tokens.account as Record<string, unknown> | undefined)?.email_address;
         const email = typeof account === 'string' ? account : undefined;
 
-        this.authStore.setForProvider('claude-code', {
+        const credential: StoredAuthRecord = {
           type: 'oauth',
           access,
           ...(refresh ? { refresh } : {}),
           expires: Date.now() + expiresIn * 1000,
           ...(email ? { email } : {}),
-        });
-        return { ok: true, accountLabel: email || 'Claude OAuth' };
+        };
+        return { ok: true, credential, accountLabel: email || 'Claude OAuth' };
       },
     };
   }
@@ -394,13 +397,13 @@ export class NativeProxyRuntime {
           const body = (await poll.json().catch(() => ({}))) as Record<string, unknown>;
           if (poll.ok && typeof body.access_token === 'string') {
             const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 3600;
-            this.authStore.setForProvider('kimi-code', {
+            const credential: StoredAuthRecord = {
               type: 'oauth',
               access: body.access_token,
               ...(typeof body.refresh_token === 'string' ? { refresh: body.refresh_token } : {}),
               expires: Date.now() + expiresIn * 1000,
-            });
-            return { ok: true, accountLabel: 'Kimi Code OAuth' };
+            };
+            return { ok: true, credential, accountLabel: 'Kimi Code OAuth' };
           }
           const errCode = String(body.error || '');
           if (errCode && errCode !== 'authorization_pending' && errCode !== 'slow_down') {
@@ -413,8 +416,9 @@ export class NativeProxyRuntime {
   }
 
   private async ensureFreshToken(providerId: ProxyProviderId): Promise<StoredAuthRecord> {
-    const record = this.authStore.getForProvider(providerId);
-    if (!record) {
+    const accountId = this.authStore.getActiveAccountId(providerId);
+    const record = accountId ? this.authStore.getForProvider(providerId, accountId) : undefined;
+    if (!record || !accountId) {
       throw new Error(`Provider "${providerId}" is not signed in.`);
     }
     if (record.type === 'api' && typeof record.key === 'string') return record;
@@ -442,7 +446,7 @@ export class NativeProxyRuntime {
           refresh: typeof data.refresh_token === 'string' ? data.refresh_token : record.refresh,
           expires: Date.now() + Number(data.expires_in || 3600) * 1000,
         };
-        this.authStore.setForProvider('codex', updated);
+        this.authStore.updateAccount(providerId, accountId, updated);
         return updated;
       }
     } else if (providerId === 'claude-code') {
@@ -463,7 +467,7 @@ export class NativeProxyRuntime {
           refresh: typeof data.refresh_token === 'string' ? data.refresh_token : record.refresh,
           expires: Date.now() + Number(data.expires_in || 3600) * 1000,
         };
-        this.authStore.setForProvider('claude-code', updated);
+        this.authStore.updateAccount(providerId, accountId, updated);
         return updated;
       }
     } else if (providerId === 'kimi-code') {
@@ -487,7 +491,7 @@ export class NativeProxyRuntime {
           refresh: typeof data.refresh_token === 'string' ? data.refresh_token : record.refresh,
           expires: Date.now() + Number(data.expires_in || 3600) * 1000,
         };
-        this.authStore.setForProvider('kimi-code', updated);
+        this.authStore.updateAccount(providerId, accountId, updated);
         return updated;
       }
     }
@@ -499,56 +503,52 @@ export class NativeProxyRuntime {
     const meta = PROXY_PROVIDER_METADATA[providerId];
     const localHints = this.authStore.getLocalModelHints();
 
-    const toDiscovered = (id: string, name: string): DiscoveredProxyModel => {
-      const inferred = inferModelCapabilities(id, meta.protocol, localHints.get(id));
+    const toDiscovered = (id: string, name: string, raw?: Record<string, unknown>, recommended = true): DiscoveredProxyModel => {
+      const upstream = readUpstreamModelHint(raw);
+      const inferred = inferModelCapabilities(id, meta.protocol, mergeModelHints(upstream, localHints.get(id)));
       return {
         id,
         name,
         protocol: meta.protocol,
-        contextWindow: autoConfigure ? inferred.contextWindow : undefined,
-        maxTokens: autoConfigure ? inferred.maxTokens : undefined,
-        input: autoConfigure ? inferred.input : ['text'],
+        contextWindow: autoConfigure ? inferred.contextWindow : upstream.contextWindow,
+        maxTokens: autoConfigure ? inferred.maxTokens : upstream.maxTokens,
+        input: autoConfigure ? inferred.input : upstream.inputModalities?.includes('image') ? ['text', 'image'] : ['text'],
         ...(autoConfigure && inferred.reasoningEfforts ? { reasoningEfforts: inferred.reasoningEfforts } : {}),
         ...(autoConfigure && inferred.compat ? { compat: inferred.compat } : {}),
-        recommended: true,
+        recommended,
+        ...(!raw ? { fallback: true } : {}),
         autoConfigured: autoConfigure,
       };
     };
 
-    if (providerId === 'codex') {
-      return CODEX_DEFAULT_MODELS.map((m) => toDiscovered(m.id, m.name));
-    }
-
-    if (providerId === 'claude-code') {
-      return CLAUDE_DEFAULT_MODELS.map((m) => toDiscovered(m.id, m.name));
-    }
-
-    if (providerId === 'kimi-code') {
+    if (this.authStore.getActiveAccountId(providerId)) {
       try {
-        const auth = await this.ensureFreshToken('kimi-code');
-        const token = auth.key || auth.access;
-        if (token) {
-          const res = await fetch(`${KIMI_API_BASE}/models`, {
-            headers: {
-              authorization: `Bearer ${token}`,
-              'user-agent': 'KimiCLI/1.2.0',
-            },
-          });
-          if (res.ok) {
-            const payload = (await res.json()) as { data?: Array<{ id?: string; name?: string }> };
-            const list = (payload.data ?? [])
-              .filter((m): m is { id: string; name?: string } => typeof m?.id === 'string' && m.id.length > 0)
-              .map((m) => toDiscovered(m.id, m.name || m.id));
-            if (list.length > 0) return list;
+        const catalogPath = providerId === 'codex' ? `/v1/models?client_version=${CODEX_CATALOG_CLIENT_VERSION}`
+          : providerId === 'claude-code' ? '/v1/models?limit=100' : '/v1/models';
+        const res = await this.proxyRequest(providerId, catalogPath, { signal: AbortSignal.timeout(5000) });
+        if (res.ok) {
+          const payload = await res.json() as { models?: Record<string, unknown>[]; data?: Record<string, unknown>[] };
+          const raw = payload.models ?? payload.data;
+          if (Array.isArray(raw)) {
+            const seen = new Set<string>();
+            return raw.flatMap((entry) => {
+              if (!entry || typeof entry !== 'object' || entry.lifecycle === 'retired' ||
+                (typeof entry.visibility === 'string' && entry.visibility !== 'list')) return [];
+              const id = entry.slug ?? entry.id;
+              if (typeof id !== 'string' || !id || seen.has(id)) return [];
+              seen.add(id);
+              const name = entry.display_name ?? entry.name;
+              return [toDiscovered(id, typeof name === 'string' ? name : id, entry, entry.lifecycle !== 'deprecated')];
+            });
           }
         }
       } catch {
-        // fallback to curated defaults below
+        // Fall back to suggestions when the upstream catalog is unavailable.
       }
-      return KIMI_DEFAULT_MODELS.map((m) => toDiscovered(m.id, m.name));
     }
 
-    return [];
+    const fallback = providerId === 'codex' ? CODEX_DEFAULT_MODELS : providerId === 'claude-code' ? CLAUDE_DEFAULT_MODELS : providerId === 'kimi-code' ? KIMI_DEFAULT_MODELS : [];
+    return fallback.map((model) => toDiscovered(model.id, model.name, undefined, false));
   }
 
   async proxyRequest(providerId: ProxyProviderId, subPath: string, init: RequestInit): Promise<Response> {
@@ -580,9 +580,14 @@ export class NativeProxyRuntime {
 
     if (providerId === 'claude-code') {
       const targetUrl = `${CLAUDE_API_BASE}${cleanSub.startsWith('/v1/') ? cleanSub : `/v1${cleanSub}`}`;
+      if (!headers.has('anthropic-version')) headers.set('anthropic-version', cleanSub.startsWith('/v1/models') ? '2026-10-21' : '2023-06-01');
+      if (auth.type === 'api') {
+        headers.delete('authorization');
+        headers.set('x-api-key', token);
+        return await fetch(targetUrl, { ...init, headers });
+      }
       headers.delete('x-api-key');
       headers.set('authorization', `Bearer ${token}`);
-      if (!headers.has('anthropic-version')) headers.set('anthropic-version', '2023-06-01');
       const existingBeta = headers.get('anthropic-beta') || '';
       const requiredBetas = ['oauth-2025-04-20', 'claude-code-20250219', 'interleaved-thinking-2025-05-14'];
       const mergedBeta = [...new Set([...existingBeta.split(',').map((s) => s.trim()).filter(Boolean), ...requiredBetas])].join(',');

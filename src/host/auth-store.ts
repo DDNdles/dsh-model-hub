@@ -9,6 +9,7 @@ import {
   PROXY_PROVIDER_METADATA,
   type DetectedLocalAuth,
   type HubPreferences,
+  type ProxyAccountView,
   type ProxyProviderId,
 } from '../core/types.js';
 import type { UpstreamModelHint } from '../core/auto-config.js';
@@ -28,6 +29,34 @@ export type StoredAuthRecord = Record<string, unknown> & {
 export interface AuthStoreOptions {
   readonly dataDir: string;
   readonly homeDir?: string;
+}
+
+interface StoredAccount {
+  id: string;
+  auth: StoredAuthRecord;
+}
+
+interface ProviderAccounts {
+  activeId?: string;
+  accounts: StoredAccount[];
+}
+
+type AccountIndex = Partial<Record<ProxyProviderId, ProviderAccounts>>;
+
+export function hasCredential(record: StoredAuthRecord): boolean {
+  return [record.key, record.access, record.refresh].some((value) => typeof value === 'string' && value.length > 0)
+    || (typeof record.source === 'string' && ['desktop', 'kiro-cli', 'kiro-ide'].includes(record.source));
+}
+
+function sameAccount(left: StoredAuthRecord, right: StoredAuthRecord): boolean {
+  if (left.key || right.key) return Boolean(left.key && left.key === right.key);
+  const identity = (record: StoredAuthRecord) => typeof record.email === 'string' ? record.email.trim().toLowerCase() : undefined;
+  const leftEmail = identity(left);
+  const rightEmail = identity(right);
+  if (leftEmail && rightEmail && leftEmail !== rightEmail) return false;
+  if (left.accountId && right.accountId) return left.accountId === right.accountId;
+  if (leftEmail && leftEmail === rightEmail) return true;
+  return Boolean((left.access && left.access === right.access) || (left.refresh && left.refresh === right.refresh));
 }
 
 function readJsonSafe(filePath: string): unknown {
@@ -93,7 +122,7 @@ export class ModelHubAuthStore {
   private readonly authFile: string;
   private readonly prefsFile: string;
   private readonly homeDir: string;
-  private cache: Record<string, StoredAuthRecord> | undefined;
+  private cache: AccountIndex | undefined;
   private prefsCache: HubPreferences | undefined;
   private magpieCatalogCache: Map<string, UpstreamModelHint> | undefined;
 
@@ -103,51 +132,89 @@ export class ModelHubAuthStore {
     this.homeDir = options.homeDir ?? os.homedir();
   }
 
-  getAll(): Record<string, StoredAuthRecord> {
+  private getAll(): AccountIndex {
     if (!this.cache) {
-      const raw = readJsonSafe(this.authFile);
-      this.cache =
-        raw && typeof raw === 'object' && !Array.isArray(raw)
-          ? { ...(raw as Record<string, StoredAuthRecord>) }
-          : {};
+      const raw = readJsonSafe(this.authFile) as Record<string, unknown> | undefined;
+      if (raw?.version === 2 && raw.providers && typeof raw.providers === 'object') {
+        this.cache = raw.providers as AccountIndex;
+      } else {
+        this.cache = {};
+        for (const providerId of PROXY_PROVIDER_IDS) {
+          const meta = PROXY_PROVIDER_METADATA[providerId];
+          const auth = (raw?.[meta.magpieKey] ?? raw?.[providerId]) as StoredAuthRecord | undefined;
+          if (!auth || typeof auth !== 'object' || !hasCredential(auth) || meta.keyless) continue;
+          const id = `legacy-${providerId}`;
+          this.cache[providerId] = { activeId: id, accounts: [{ id, auth }] };
+        }
+      }
     }
     return this.cache;
   }
 
-  getByKey(key: string): StoredAuthRecord | undefined {
-    const record = this.getAll()[key];
+  private saveAccounts(providerId: ProxyProviderId, provider: ProviderAccounts): void {
+    const next = { ...this.getAll(), [providerId]: provider };
+    writeJsonAtomic(this.authFile, { version: 2, providers: next }, 0o600);
+    this.cache = next;
+  }
+
+  getActiveAccountId(providerId: ProxyProviderId): string | undefined {
+    return this.getAll()[providerId]?.activeId;
+  }
+
+  getForProvider(providerId: ProxyProviderId, accountId = this.getActiveAccountId(providerId)): StoredAuthRecord | undefined {
+    const record = this.getAll()[providerId]?.accounts.find((account) => account.id === accountId)?.auth;
     return record ? { ...record } : undefined;
   }
 
-  getForProvider(providerId: ProxyProviderId): StoredAuthRecord | undefined {
-    const meta = PROXY_PROVIDER_METADATA[providerId];
-    return this.getByKey(meta.magpieKey) ?? this.getByKey(providerId);
-  }
-
-  setByKey(key: string, value: StoredAuthRecord): void {
-    const all = this.getAll();
-    all[key] = { ...value };
-    writeJsonAtomic(this.authFile, all, 0o600);
+  listAccounts(providerId: ProxyProviderId): ProxyAccountView[] {
+    const provider = this.getAll()[providerId];
+    return (provider?.accounts ?? []).map(({ id, auth }, index) => ({
+      id,
+      index: index + 1,
+      label: extractAccountLabel(auth),
+      active: provider?.activeId === id,
+    }));
   }
 
   setForProvider(providerId: ProxyProviderId, value: StoredAuthRecord): void {
-    const meta = PROXY_PROVIDER_METADATA[providerId];
-    this.setByKey(meta.magpieKey, value);
+    if (PROXY_PROVIDER_METADATA[providerId].keyless || !hasCredential(value)) {
+      throw new Error('No usable credentials were returned for this provider.');
+    }
+    const accounts = this.getAll()[providerId]?.accounts ?? [];
+    const existing = accounts.find((account) => sameAccount(account.auth, value));
+    const id = existing?.id ?? crypto.randomUUID();
+    const account = { id, auth: { ...value } };
+    this.saveAccounts(providerId, {
+      activeId: id,
+      accounts: existing ? accounts.map((item) => item.id === id ? account : item) : [...accounts, account],
+    });
   }
 
-  removeForProvider(providerId: ProxyProviderId): void {
-    const meta = PROXY_PROVIDER_METADATA[providerId];
-    const all = this.getAll();
-    let changed = false;
-    if (Object.prototype.hasOwnProperty.call(all, meta.magpieKey)) {
-      delete all[meta.magpieKey];
-      changed = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(all, providerId)) {
-      delete all[providerId];
-      changed = true;
-    }
-    if (changed) writeJsonAtomic(this.authFile, all, 0o600);
+  updateAccount(providerId: ProxyProviderId, accountId: string, value: StoredAuthRecord): void {
+    const provider = this.getAll()[providerId];
+    if (!provider?.accounts.some((account) => account.id === accountId)) return;
+    this.saveAccounts(providerId, {
+      ...provider,
+      accounts: provider.accounts.map((account) =>
+        account.id === accountId ? { id: accountId, auth: { ...account.auth, ...value } } : account),
+    });
+  }
+
+  selectAccount(providerId: ProxyProviderId, accountId: string): void {
+    const provider = this.getAll()[providerId];
+    if (!provider?.accounts.some((account) => account.id === accountId)) throw new Error('Account not found.');
+    if (provider.activeId !== accountId) this.saveAccounts(providerId, { ...provider, activeId: accountId });
+  }
+
+  removeForProvider(providerId: ProxyProviderId, accountId = this.getActiveAccountId(providerId)): void {
+    const provider = this.getAll()[providerId];
+    if (!provider || !accountId) return;
+    const accounts = provider.accounts.filter((account) => account.id !== accountId);
+    if (accounts.length === provider.accounts.length) return;
+    this.saveAccounts(providerId, {
+      accounts,
+      activeId: provider.activeId === accountId ? accounts[0]?.id : provider.activeId,
+    });
   }
 
   getPreferences(): HubPreferences {

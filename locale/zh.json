@@ -41,6 +41,10 @@
     "selectedProvider": "当前选择供应商"
   },
   "models": {
+    "catalogSearch": "搜索供应商、模型名称或 ID…",
+    "section": "模型",
+    "connection": "连接设置",
+    "showMore": "显示更多（剩余 {remaining} 个）",
     "searchPlaceholder": "搜索模型名称或 ID…",
     "filter": {
       "all": "全部",
@@ -84,6 +88,13 @@
     "createCustom": "创建自定义供应商"
   },
   "proxy": {
+    "accounts": "管理账号",
+    "accountsHint": "新请求使用当前账号，模型路由保持不变。如果网页登录复用了上一个账号，可在无痕窗口打开授权链接。",
+    "catalogFallback": "未能读取实时模型目录。下列模型仅供参考，当前账号不一定可用。",
+    "accountNumber": "账号 {number}",
+    "activeAccount": "使用中",
+    "useAccount": "切换到此账号",
+    "addAccount": "登录另一个账号",
     "loading": "正在扫描 11 个本地反代状态…",
     "gatewayTitle": "内置反代网关",
     "gatewayStarting": "正在启动…",

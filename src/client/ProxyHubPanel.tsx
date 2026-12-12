@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
+  IconPlusOutlineRegular,
   IconSearchOutlineRegular,
+  IconTrashOutlineRegular,
   Input,
   Modal,
   Switch,
@@ -14,6 +16,7 @@ import {
   type GatewayStatus,
   type HubPreferences,
   type ModelDraft,
+  type ProxyAccountView,
   type ProxyAuthMethodInfo,
   type ProxyAuthSessionView,
   type ProxyProviderStatus,
@@ -46,6 +49,10 @@ function createLaunchTicket(): string {
 }
 
 export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyHubPanelProps) {
+  const [accountsProvider, setAccountsProvider] = useState<ProxyProviderStatus>();
+  const syncRequestId = useRef(0);
+  const accountLabel = (account: ProxyAccountView) =>
+    `${t('proxy.accountNumber').replace('{number}', String(account.index))}${account.label ? ` · ${account.label}` : ''}`;
   const [loading, setLoading] = useState(true);
   const [gateway, setGateway] = useState<GatewayStatus | undefined>();
   const [, setPreferences] = useState<HubPreferences | undefined>();
@@ -154,11 +161,11 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     }
   };
 
-  const handleSignOut = async (provider: ProxyProviderStatus) => {
+  const handleAccountAction = async (provider: ProxyProviderStatus, accountId: string, action: 'signOut' | 'selectAccount') => {
     setBusyId(provider.meta.id);
     try {
-      await rpc(ctx, 'signOut', { providerId: provider.meta.id });
-      onToast(t('proxy.signedOut').replace('{name}', provider.meta.shortName));
+      await rpc(ctx, action, { providerId: provider.meta.id, accountId });
+      if (action === 'signOut') onToast(t('proxy.signedOut').replace('{name}', provider.meta.shortName));
       await loadProxies();
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
@@ -319,25 +326,40 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     }
   };
 
-  const openSyncModal = async (provider: ProxyProviderStatus) => {
-    setSyncProvider(provider);
-    setDiscovered([]);
-    setSelectedIds(new Set());
-    setModelSearch('');
+  const loadSyncModels = async (provider: ProxyProviderStatus, autoConfigure: boolean, chooseDefaults: boolean) => {
+    const requestId = ++syncRequestId.current;
     setSyncLoading(true);
     try {
       const list = await rpc<DiscoveredProxyModel[]>(ctx, 'discoverProxyModels', {
         providerId: provider.meta.id,
-        autoConfigure: autoConfigOnSync,
+        autoConfigure,
       });
+      if (syncRequestId.current !== requestId) return;
       setDiscovered(list);
-      const defaults = list.filter((m) => m.recommended || m.free).slice(0, 8);
-      setSelectedIds(new Set((defaults.length > 0 ? defaults : list.slice(0, 6)).map((m) => m.id)));
+      if (chooseDefaults) {
+        const defaults = list.filter((m) => m.recommended || m.free).slice(0, 8);
+        setSelectedIds(new Set(defaults.map((m) => m.id)));
+      } else {
+        const available = new Set(list.map((model) => model.id));
+        setSelectedIds((selected) => new Set([...selected].filter((id) => available.has(id))));
+      }
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err), true);
+      if (syncRequestId.current === requestId) {
+        setDiscovered([]);
+        setSelectedIds(new Set());
+        onToast(err instanceof Error ? err.message : String(err), true);
+      }
     } finally {
-      setSyncLoading(false);
+      if (syncRequestId.current === requestId) setSyncLoading(false);
     }
+  };
+
+  const openSyncModal = (provider: ProxyProviderStatus) => {
+    setSyncProvider(provider);
+    setDiscovered([]);
+    setSelectedIds(new Set());
+    setModelSearch('');
+    void loadSyncModels(provider, autoConfigOnSync, true);
   };
 
   const handleConfirmSync = async () => {
@@ -361,6 +383,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         {
           providerId: syncProvider.meta.id,
           models: drafts,
+          alreadyConfigured: true,
           displayName: `${syncProvider.meta.shortName} · 反代`,
         },
       );
@@ -384,6 +407,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
 
   const toggleAutoPreference = async (checked: boolean) => {
     setAutoConfigOnSync(checked);
+    if (syncProvider) void loadSyncModels(syncProvider, checked, false);
     try {
       const next = await rpc<HubPreferences>(ctx, 'updatePreferences', {
         autoConfigureOnImport: checked,
@@ -474,14 +498,9 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                     >
                       {proxy.syncedToDsh ? t('proxy.updateModels') : t('proxy.importModels')}
                     </Button>
-                    {!proxy.meta.keyless ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={!writable || isBusy}
-                        onClick={() => void handleSignOut(proxy)}
-                      >
-                        {t('proxy.signOut')}
+                    {!proxy.meta.keyless && proxy.accounts?.length ? (
+                      <Button variant="outline" size="sm" disabled={!writable || isBusy} onClick={() => setAccountsProvider(proxy)}>
+                        {t('proxy.accounts')}
                       </Button>
                     ) : null}
                   </>
@@ -512,6 +531,46 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
           );
         })}
       </div>
+
+      {accountsProvider ? (() => {
+        const proxy = proxies.find(({ meta }) => meta.id === accountsProvider.meta.id) ?? accountsProvider;
+        const busy = busyId === proxy.meta.id;
+        return (
+          <Modal
+            open
+            title={`${proxy.meta.shortName} · ${t('proxy.accounts')}`}
+            description={t('proxy.accountsHint')}
+            closeLabel={t('actions.close')}
+            onClose={() => setAccountsProvider(undefined)}
+          >
+            <div className="dmh-account-list">
+              {proxy.accounts.map((account) => (
+                <div className="dmh-row-between" key={account.id}>
+                  <span>{accountLabel(account)}</span>
+                  <div className="dmh-card-actions">
+                    {account.active ? <span className="dmh-badge dmh-badge--ok">{t('proxy.activeAccount')}</span> : (
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleAccountAction(proxy, account.id, 'selectAccount')}>
+                        {t('proxy.useAccount')}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" disabled={busy} title={t('proxy.signOut')} aria-label={`${t('proxy.signOut')} ${accountLabel(account)}`} onClick={() => void handleAccountAction(proxy, account.id, 'signOut')}>
+                      <IconTrashOutlineRegular size={14} />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <Button variant="outline" size="sm" disabled={busy || (!proxy.methods.length && !proxy.detectedLocal)} onClick={() => {
+                setAccountsProvider(undefined);
+                if (proxy.methods.length > 1 || proxy.detectedLocal) handleOpenOtherMethods(proxy);
+                else handleDirectWebSignIn(proxy);
+              }}>
+                <IconPlusOutlineRegular size={14} />
+                {t('proxy.addAccount')}
+              </Button>
+            </div>
+          </Modal>
+        );
+      })() : null}
 
       {/* Auth Flow Modal */}
       <Modal
@@ -720,6 +779,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
             <Switch
               checked={autoConfigOnSync}
               label={t('models.autoOnImport')}
+              disabled={syncLoading || syncSaving}
               onChange={(checked) => void toggleAutoPreference(checked)}
             />
             <div className="dmh-card-actions">
@@ -728,7 +788,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
               </Button>
               <Button
                 variant="primary"
-                disabled={syncSaving || selectedIds.size === 0}
+                disabled={syncLoading || syncSaving || selectedIds.size === 0}
                 onClick={() => void handleConfirmSync()}
               >
                 {syncSaving
@@ -769,6 +829,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
             <p className="dmh-muted">{t('models.noMatches')}</p>
           ) : (
             <div className="dmh-modal-scroll">
+              {discovered.some((model) => model.fallback) ? <p className="dmh-muted dmh-model-empty">{t('proxy.catalogFallback')}</p> : null}
               {filteredDiscovered.map((m) => {
                 const checked = selectedIds.has(m.id);
                 const efforts = m.reasoningEfforts ? Object.keys(m.reasoningEfforts).filter((k) => k !== 'off') : [];

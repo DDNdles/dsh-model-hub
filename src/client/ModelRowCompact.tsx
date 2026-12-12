@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Button,
+  IconSettingsOutlineRegular,
   IconTrashOutlineRegular,
   Input,
 } from './ui-primitives.js';
@@ -141,9 +142,10 @@ export function ModelRowCompact({
             className="dmh-chip"
             disabled={disabled}
             onClick={handleAutoFill}
+            aria-label={t('models.autoOne')}
             title={t('models.autoOneHint')}
           >
-            ✨
+            <IconSettingsOutlineRegular size={14} />
           </button>
 
           <Button
@@ -225,7 +227,8 @@ export function ModelRowCompact({
                 disabled={disabled}
                 onClick={handleAutoFill}
               >
-                ✨ {t('models.autoOne')}
+                <IconSettingsOutlineRegular size={14} />
+                {t('models.autoOne')}
               </button>
             </div>
             <div className="dmh-preset-bar">

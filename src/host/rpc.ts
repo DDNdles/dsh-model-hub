@@ -24,6 +24,7 @@ const MUTATING_ENDPOINTS = new Set([
   'importAllLocal',
   'saveApiKey',
   'signOut',
+  'selectAccount',
   'startAuth',
   'submitAuthCode',
   'cancelAuth',
@@ -93,7 +94,9 @@ export class ModelHubRpcService extends TypertRemoteService {
           return this.service.saveApiKey(providerId, key);
         }
         case 'signOut':
-          return this.service.signOut(requireProxyId(payload));
+          return this.service.signOut(requireProxyId(payload), typeof payload.accountId === 'string' ? payload.accountId : undefined);
+        case 'selectAccount':
+          return this.service.selectAccount(requireProxyId(payload), typeof payload.accountId === 'string' ? payload.accountId : '');
         case 'startAuth': {
           const providerId = requireProxyId(payload);
           const methodIndex = typeof payload.methodIndex === 'number' ? payload.methodIndex : 0;
@@ -137,7 +140,7 @@ export class ModelHubRpcService extends TypertRemoteService {
           const providerId = requireProxyId(payload);
           const models = Array.isArray(payload.models) ? (payload.models as ModelDraft[]) : [];
           const displayName = typeof payload.displayName === 'string' ? payload.displayName : undefined;
-          return await this.service.buildDshRouteProfile(providerId, models, displayName);
+          return await this.service.buildDshRouteProfile(providerId, models, displayName, payload.alreadyConfigured === true);
         }
         case 'autoConfigureModels': {
           const models = Array.isArray(payload.models) ? (payload.models as ModelDraft[]) : [];

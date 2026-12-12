@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { MAGPIE_OPENCODE_PLUGINS } from 'virtual:dsh-magpie-plugins';
-import { inferModelCapabilities, type UpstreamModelHint } from '../core/auto-config.js';
+import { inferModelCapabilities, mergeModelHints, readUpstreamModelHint } from '../core/auto-config.js';
 import {
   PROXY_PROVIDER_METADATA,
   type DiscoveredProxyModel,
@@ -59,7 +60,12 @@ export interface OpenCodeLoaderResult {
 }
 
 export class OpenCodePluginRuntime {
-  private readonly loaded = new Map<ProxyProviderId, OpenCodePluginHooks>();
+  private readonly loaded = new Map<string, Promise<OpenCodePluginHooks>>();
+  private readonly authContext = new AsyncLocalStorage<{
+    providerId: ProxyProviderId;
+    accountId?: string;
+    login?: { record?: StoredAuthRecord };
+  }>();
   private readonly workDir: string;
 
   constructor(
@@ -75,7 +81,7 @@ export class OpenCodePluginRuntime {
   }
 
   private createPluginInput(providerId: ProxyProviderId) {
-    const meta = PROXY_PROVIDER_METADATA[providerId];
+    const authContext = this.authContext;
     const authStore = this.authStore;
     const workDir = this.workDir;
 
@@ -87,9 +93,11 @@ export class OpenCodePluginRuntime {
           if (prop === 'auth') {
             return {
               set: async (arg: { path?: { id?: string }; body?: StoredAuthRecord }) => {
-                const id = arg?.path?.id || meta.magpieKey;
                 if (arg?.body && typeof arg.body === 'object') {
-                  authStore.setByKey(id, arg.body);
+                  const scope = authContext.getStore();
+                  if (scope?.providerId !== providerId) return { data: false };
+                  if (scope.login) scope.login.record = arg.body;
+                  else if (scope.accountId) authStore.updateAccount(providerId, scope.accountId, arg.body);
                 }
                 return { data: true };
               },
@@ -120,10 +128,7 @@ export class OpenCodePluginRuntime {
     };
   }
 
-  async ensureLoaded(providerId: ProxyProviderId): Promise<OpenCodePluginHooks> {
-    const existing = this.loaded.get(providerId);
-    if (existing) return existing;
-
+  async ensureLoaded(providerId: ProxyProviderId, instance = 'metadata'): Promise<OpenCodePluginHooks> {
     const meta = PROXY_PROVIDER_METADATA[providerId];
     if (meta.backend !== 'opencode-plugin') {
       throw new Error(`Provider "${providerId}" is not an OpenCode plugin provider.`);
@@ -134,9 +139,21 @@ export class OpenCodePluginRuntime {
       throw new Error(`Bundled plugin handler not found for provider "${providerId}".`);
     }
 
-    const hooks = (await pluginFn(this.createPluginInput(providerId))) as OpenCodePluginHooks;
-    this.loaded.set(providerId, hooks);
-    return hooks;
+    const load = async () => (await pluginFn(this.createPluginInput(providerId))) as OpenCodePluginHooks;
+    if (instance === 'login') return load();
+    const key = `${providerId}/${instance}`;
+    const existing = this.loaded.get(key);
+    if (existing) return existing;
+    const pending = load().catch((error) => {
+      this.loaded.delete(key);
+      throw error;
+    });
+    this.loaded.set(key, pending);
+    return pending;
+  }
+
+  forgetAccount(providerId: ProxyProviderId, accountId: string): void {
+    this.loaded.delete(`${providerId}/${accountId}`);
   }
 
   async getMethods(providerId: ProxyProviderId): Promise<ProxyAuthMethodInfo[]> {
@@ -214,7 +231,9 @@ export class OpenCodePluginRuntime {
     callback?: (code?: string, opts?: { signal?: AbortSignal }) => Promise<Record<string, unknown>>;
     directApiKey?: boolean;
   }> {
-    const hooks = await this.ensureLoaded(providerId);
+    const login: { record?: StoredAuthRecord } = {};
+    const scope = { providerId, login };
+    const hooks = await this.authContext.run(scope, () => this.ensureLoaded(providerId, 'login'));
     const method = hooks.auth?.methods?.[methodIndex];
     if (!method) {
       throw new Error(`Auth method #${methodIndex} is not available for ${providerId}.`);
@@ -229,39 +248,48 @@ export class OpenCodePluginRuntime {
       providerId === 'kiro' && methodIndex === 0
         ? { loginMethod: 'portal', ...(inputs ?? {}) }
         : { ...(inputs ?? {}) };
-    const res = await method.authorize(effectiveInputs);
+    const res = await this.authContext.run(scope, () => method.authorize!(effectiveInputs));
     return {
       url: res?.url,
       instructions: res?.instructions,
       method: res?.method ?? 'auto',
-      callback: res?.callback,
+      callback: res?.callback
+        ? (code, options) => this.authContext.run(scope, async () => {
+          const result = await res.callback!(code, options);
+          return { ...login.record, ...result };
+        })
+        : undefined,
     };
   }
 
-  async resolveLoader(providerId: ProxyProviderId): Promise<OpenCodeLoaderResult> {
+  async resolveLoader(providerId: ProxyProviderId, accountId = this.authStore.getActiveAccountId(providerId)): Promise<OpenCodeLoaderResult> {
     const meta = PROXY_PROVIDER_METADATA[providerId];
-    const hooks = await this.ensureLoaded(providerId);
-    const getAuth = async () => this.authStore.getForProvider(providerId);
+    const scope = { providerId, accountId };
+    const hooks = await this.authContext.run(scope, () => this.ensureLoaded(providerId, accountId));
+    const getAuth = async () => accountId ? this.authStore.getForProvider(providerId, accountId) : undefined;
     const providerStub: Record<string, unknown> = {
       id: meta.magpieKey,
       name: meta.name,
       models: {},
     };
-    const loaded = hooks.auth?.loader ? await hooks.auth.loader(getAuth, providerStub) : {};
+    const loaded = await this.authContext.run(scope, () => hooks.auth?.loader?.(getAuth, providerStub));
+    const fetcher = typeof loaded?.fetch === 'function' ? loaded.fetch : globalThis.fetch.bind(globalThis);
     return {
       apiKey: loaded?.apiKey,
       baseURL: loaded?.baseURL,
       headers: loaded?.headers,
-      fetch: typeof loaded?.fetch === 'function' ? loaded.fetch : globalThis.fetch.bind(globalThis),
+      fetch: (input, init) => this.authContext.run(scope, () => fetcher(input, init)),
     };
   }
 
   async discoverModels(providerId: ProxyProviderId, autoConfigure = true): Promise<DiscoveredProxyModel[]> {
     const meta = PROXY_PROVIDER_METADATA[providerId];
-    const hooks = await this.ensureLoaded(providerId);
+    const accountId = this.authStore.getActiveAccountId(providerId);
+    const scope = { providerId, accountId };
+    const hooks = await this.authContext.run(scope, () => this.ensureLoaded(providerId, accountId));
     const auth = providerId === 'opencode'
       ? { type: 'api', key: 'public' }
-      : this.authStore.getForProvider(providerId);
+      : accountId ? this.authStore.getForProvider(providerId, accountId) : undefined;
     const localHints = this.authStore.getLocalModelHints();
 
     const results: DiscoveredProxyModel[] = [];
@@ -272,33 +300,7 @@ export class OpenCodePluginRuntime {
       if (!cleanId || seen.has(cleanId)) return;
       seen.add(cleanId);
 
-      const effortsList: string[] = [];
-      if (Array.isArray(raw.efforts)) {
-        for (const e of raw.efforts) if (typeof e === 'string') effortsList.push(e);
-      }
-      const variants = raw.variants as Record<string, unknown> | undefined;
-      if (variants && typeof variants === 'object') {
-        for (const k of Object.keys(variants)) {
-          if (!effortsList.includes(k)) effortsList.push(k);
-        }
-      }
-      const modalities = raw.modalities as { input?: unknown } | undefined;
-      const inputModalities = Array.isArray(modalities?.input)
-        ? modalities.input.filter((x): x is string => typeof x === 'string')
-        : undefined;
-      const limit = raw.limit as { context?: unknown; output?: unknown } | undefined;
-      const catalogHint = localHints.get(cleanId);
-
-      const hint: UpstreamModelHint = {
-        id: cleanId,
-        name: typeof raw.name === 'string' ? raw.name : catalogHint?.name,
-        efforts: effortsList.length > 0 ? effortsList : catalogHint?.efforts,
-        reasoning: typeof raw.reasoning === 'boolean' ? raw.reasoning : catalogHint?.reasoning,
-        images: typeof raw.images === 'boolean' ? raw.images : undefined,
-        inputModalities: inputModalities ?? catalogHint?.inputModalities,
-        contextWindow: typeof limit?.context === 'number' ? limit.context : catalogHint?.contextWindow,
-        maxTokens: typeof limit?.output === 'number' ? limit.output : catalogHint?.maxTokens,
-      };
+      const hint = mergeModelHints(readUpstreamModelHint(raw), localHints.get(cleanId));
 
       const inferred = inferModelCapabilities(cleanId, meta.protocol, hint);
       results.push({
@@ -307,7 +309,7 @@ export class OpenCodePluginRuntime {
         protocol: meta.protocol,
         contextWindow: autoConfigure ? inferred.contextWindow : hint.contextWindow,
         maxTokens: autoConfigure ? inferred.maxTokens : hint.maxTokens,
-        input: autoConfigure ? inferred.input : (hint.inputModalities?.includes('image') ? ['text', 'image'] : ['text']),
+        input: autoConfigure ? inferred.input : (hint.inputModalities?.includes('image') || hint.images ? ['text', 'image'] : ['text']),
         ...(autoConfigure && inferred.reasoningEfforts ? { reasoningEfforts: inferred.reasoningEfforts } : {}),
         ...(autoConfigure && inferred.compat ? { compat: inferred.compat } : {}),
         ...(typeof raw.free === 'boolean' ? { free: raw.free } : {}),
@@ -321,7 +323,7 @@ export class OpenCodePluginRuntime {
         name: meta.name,
         models: {},
       };
-      const discovered = await hooks.provider.models(providerStub, { auth });
+      const discovered = await this.authContext.run(scope, () => hooks.provider!.models!(providerStub, { auth }));
       if (discovered && typeof discovered === 'object') {
         for (const [id, info] of Object.entries(discovered)) {
           if (info && typeof info === 'object') {
@@ -333,7 +335,7 @@ export class OpenCodePluginRuntime {
 
     // Fallback: call upstream /models via loader if provider.models() returned nothing
     if (results.length === 0) {
-      const loader = await this.resolveLoader(providerId);
+      const loader = await this.resolveLoader(providerId, accountId ?? 'guest');
       const base = (loader.baseURL || '').replace(/\/+$/, '');
       if (base) {
         const headers = new Headers(loader.headers ?? {});

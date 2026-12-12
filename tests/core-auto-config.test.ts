@@ -5,8 +5,10 @@ import {
   detectThinkingPreset,
   formatTokenCapacity,
   inferModelCapabilities,
+  mergeModelHints,
   normalizeReasoningEffortsForProtocol,
   parseTokenCapacity,
+  readUpstreamModelHint,
 } from '../src/core/auto-config.js';
 import { CURATED_OFFICIAL_PROVIDERS, partitionOfficialCatalog } from '../src/core/curated-providers.js';
 import { PROXY_PROVIDER_IDS, PROXY_PROVIDER_METADATA } from '../src/core/types.js';
@@ -51,6 +53,31 @@ describe('Curated official providers', () => {
 });
 
 describe('Smart auto-config engine (thinking + multimodal)', () => {
+  it('uses the documented capabilities of current models', () => {
+    const astra = inferModelCapabilities('openai/gpt-6.2-astra', 'openai-responses');
+    expect(astra.contextWindow).toBe(1_050_000);
+    expect(astra.reasoningEfforts).toEqual({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' });
+    const pro = inferModelCapabilities('deepseek-v4-pro', 'openai-completions');
+    expect(pro.input).toEqual(['text']);
+    expect(pro.maxTokens).toBe(393_216);
+    expect(inferModelCapabilities('claude-sonnet-5-5', 'anthropic-messages')).toMatchObject({
+      contextWindow: 1_000_000,
+      compat: { forceAdaptiveThinking: true },
+    });
+  });
+
+  it('uses explicit upstream exclusions instead of inferring family capabilities', () => {
+    const hint = mergeModelHints(readUpstreamModelHint({
+      reasoning: false,
+      input_modalities: ['text'],
+      context_window: 98_304,
+    }), { efforts: ['low', 'max'], images: true, contextWindow: 100_000 });
+    const result = inferModelCapabilities('gpt-6.2-astra', 'openai-responses', hint);
+    expect(result.reasoningEfforts).toBeUndefined();
+    expect(result.input).toEqual(['text']);
+    expect(result.contextWindow).toBe(98_304);
+  });
+
   it('infers DeepSeek V4, Claude 4.6, GPT-5/Codex, and Gemini 2.5 accurately', () => {
     const ds = inferModelCapabilities('deepseek-v4.1-flash', 'openai-completions');
     expect(ds.input).toEqual(['text', 'image']);
