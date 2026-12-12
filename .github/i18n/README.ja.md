@@ -78,7 +78,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **Option 1: CLI / Web profile**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.15.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.16.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -87,7 +87,7 @@ node scripts/verify-profile.mjs --profile web
 Choose the `.tgz` in **Settings → Plugins → Install from file**, or install via the bundled CLI after closing Desktop:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.15.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.16.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 

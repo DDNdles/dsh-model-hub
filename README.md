@@ -67,7 +67,7 @@
 
 ### 安装插件
 
-可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.15`。
+可从 [Releases](https://github.com/DDNdles/dsh-model-hub/releases) 下载已发布版本。下方命令从源码构建并安装 `0.1.16`。
 
 ```bash
 git clone https://github.com/DDNdles/dsh-model-hub.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **方式一：CLI / Web profile 安装**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.15.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-model-hub-0.1.16.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,7 +89,7 @@ node scripts/verify-profile.mjs --profile web
 在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.15.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-model-hub-0.1.16.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
@@ -97,7 +97,7 @@ node scripts/verify-profile.mjs --profile desktop
 
 > 从 `0.1.6` 或更早版本升级到 `0.1.7` 或更高版本后，本地反代 URL 增加了安装级安全 token。请在「本地反代」页对已同步的路由重新点击一次「同步模型」，以更新旧的 `baseURL`。
 
-1. 在 **已配置** 页展开任意供应商卡片，在限高紧凑列表中按名称/思考/多模态筛选，直接单行一键切换「视觉 / 纯文本」，或点击思考档位与编辑图标在弹窗中配置思考预设、上下文容量与高级映射值，最后点击「保存更改」。
+1. 在 **已配置** 页展开任意供应商卡片，在限高紧凑列表中按名称/思考/多模态筛选，直接单行一键切换「视觉 / 纯文本」，或点击思考档位与编辑图标在弹窗中勾选思考强度档位、上下文容量与高级映射值，最后点击「保存更改」。
 2. 在 **本地反代 → 管理账号** 中添加、切换或移除账号。切换后，新请求使用所选账号，原有模型路由可继续使用。旧版的登录会自动保留。
 3. 点击 **同步模型** 读取当前账号的目录。若上游目录不可用，备用建议会注明来源，且不会默认选中。
 4. 在 **添加供应商** 页创建自定义兼容接口，并选择对应的官方协议。
@@ -110,7 +110,7 @@ node scripts/verify-profile.mjs --profile desktop
 | --- | --- | --- |
 | **自定义兼容接口** | 设置 → 模型 → 添加供应商 | 设置路由 ID、显示名称、协议、Base URL 与 API Key |
 | **紧凑可搜索模型列表** | 设置 → 模型 → 管理模型 | 限高滚动容器（`320px`）+ 实时搜索 +「全部 / 支持思考 / 多模态」筛选，40px 单行高密度呈现，点击单模型按需展开详情抽屉 |
-| **一键思考强度与多模态** | 模型单行 & 配置弹窗 | 单行直接点击「视觉 / 纯文本」胶囊切换图片输入；弹窗内置思考强度快捷预设（关闭 / 标准 / 扩展 / 旗舰）与逐档位胶囊勾选，自动遵守 Gemini 等协议约束 |
+| **一键思考强度与多模态** | 模型单行 & 配置弹窗 | 单行直接点击「视觉 / 纯文本」胶囊切换图片输入；弹窗支持思考强度逐档位胶囊勾选与高级映射值编辑，自动遵守 Gemini 等协议约束 |
 | **自动推理思考与多模态** | 导入同步 & 一键补全按钮 | 融合上游元数据、本机模型目录与多家族启发式规则，发现/同步/快速添加模型时自动填充 `reasoningEfforts`、`input: ['text','image']`、`contextWindow` 与 `compat` |
 | **11 路 Magpie 同款反代** | 设置 → 模型 → 本地反代 | 严格按 `dsh-session-import` 顺序排列并复用同款官方 SVG 品牌图标，支持自动探测导入 Magpie / CLI 凭证、OAuth PKCE / 设备码 / API Key 登录与本地回环网关流式代理 |
 

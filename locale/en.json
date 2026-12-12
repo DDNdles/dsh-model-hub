@@ -49,12 +49,6 @@
     "apply": "Apply",
     "unsaved": "Unsaved changes",
     "defaultCatalog": "Default catalog",
-    "preset": {
-      "off": "Off",
-      "standard": "Standard (low·med·high)",
-      "extended": "Extended (low–xhigh)",
-      "flagship": "Flagship (low·high·max)"
-    },
     "identity": "Basic information",
     "capabilities": "Model capabilities",
     "imageInput": "Image input",

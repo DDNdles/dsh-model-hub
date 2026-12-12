@@ -124,16 +124,6 @@ function normalizeModelsArray(raw: unknown): ModelDraft[] {
     .map((item) => ({ ...item, id: String(item.id) }) as ModelDraft);
 }
 
-function providerMonogram(name: string): string {
-  const clean = name.trim();
-  if (!clean) return 'M';
-  const words = clean.split(/[\s\-_/]+/).filter(Boolean);
-  if (words.length >= 2) {
-    return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
-  }
-  return clean.slice(0, 2).toUpperCase();
-}
-
 export interface ModelsHubSectionProps {
   readonly ctx?: any;
   readonly t?: (key: string) => string;
@@ -1070,15 +1060,11 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                         onClick={toggleProvider}
                       >
                         <div className="dmh-provider-identity">
-                          <div className="dmh-avatar">
-                            {proxyId ? (
+                          {proxyId ? (
+                            <div className="dmh-avatar">
                               <ProxyLogo id={proxyId} size={18} />
-                            ) : (
-                              <span className="dmh-avatar-monogram">
-                                {providerMonogram(row.displayName)}
-                              </span>
-                            )}
-                          </div>
+                            </div>
+                          ) : null}
                           <div className="dmh-row-copy">
                             <div className="dmh-row-title-line">
                               <span className="dmh-row-title">{row.displayName}</span>

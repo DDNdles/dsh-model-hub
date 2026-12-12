@@ -120,31 +120,6 @@ function capacityText(value?: number): string {
   return value === undefined ? '' : String(value);
 }
 
-interface ThinkingPreset {
-  readonly id: string;
-  readonly labelKey: string;
-  readonly efforts?: ReasoningEffortsMap;
-}
-
-const THINKING_PRESETS: readonly ThinkingPreset[] = [
-  { id: 'off', labelKey: 'models.preset.off', efforts: undefined },
-  {
-    id: 'standard',
-    labelKey: 'models.preset.standard',
-    efforts: { low: 'low', medium: 'medium', high: 'high' },
-  },
-  {
-    id: 'extended',
-    labelKey: 'models.preset.extended',
-    efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' },
-  },
-  {
-    id: 'flagship',
-    labelKey: 'models.preset.flagship',
-    efforts: { low: 'low', high: 'high', max: 'max' },
-  },
-];
-
 export function ModelEditorModal({
   open,
   model,
@@ -343,26 +318,6 @@ export function ModelEditorModal({
               </Button>
             ) : null}
           </div>
-
-          {!disabled ? (
-            <div className="dmh-pill-row">
-              {THINKING_PRESETS.map((preset) => {
-                const normalized = normalizeReasoningEffortsForProtocol(preset.efforts, protocol);
-                const presetKeys = Object.keys(normalized ?? {}).sort().join(',');
-                const currentKeys = [...activeLevels].sort().join(',');
-                const isActive = presetKeys === currentKeys;
-                return (
-                  <Pill
-                    key={preset.id}
-                    active={isActive}
-                    onClick={() => updateEfforts(preset.efforts)}
-                  >
-                    {t(preset.labelKey)}
-                  </Pill>
-                );
-              })}
-            </div>
-          ) : null}
 
           <div className="dmh-field">
             <span className="dmh-label">{t('models.thinkingLevels')}</span>

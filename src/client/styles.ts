@@ -223,13 +223,6 @@ export const MODEL_HUB_CSS = `
   color: var(--dsw-alias-label-secondary);
 }
 
-.dmh-avatar-monogram {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1;
-}
-
 .dmh-logo {
   display: inline-block;
   flex-shrink: 0;

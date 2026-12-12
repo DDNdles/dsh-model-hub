@@ -49,12 +49,6 @@
     "apply": "应用更改",
     "unsaved": "有未保存的更改",
     "defaultCatalog": "默认目录",
-    "preset": {
-      "off": "关闭思考",
-      "standard": "标准 (low·med·high)",
-      "extended": "扩展 (low~xhigh)",
-      "flagship": "旗舰 (low·high·max)"
-    },
     "identity": "基本信息",
     "capabilities": "模型能力",
     "imageInput": "图片输入",
@@ -90,7 +84,7 @@
     "toggleVisionHint": "一键切换图片多模态输入",
     "toggleThinkingHint": "展开配置思考强度与模型详情",
     "noThinking": "无思考",
-    "thinkingLevels": "思考强度档位（点击勾选）",
+    "thinkingLevels": "思考强度档位",
     "editWire": "高级映射值",
     "hideWire": "隐藏映射值"
   },
