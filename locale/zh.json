@@ -38,14 +38,23 @@
     "apiKey": "API Key",
     "apiKeyReplace": "API Key（已配置，留空保持不变）",
     "protocol": "接口协议",
-    "selectedProvider": "当前选择供应商"
+    "selectedProvider": "当前选择供应商",
+    "keyMissing": "未设密钥"
   },
   "models": {
     "edit": "配置",
     "view": "查看",
     "editTitle": "模型配置",
     "backToList": "返回模型列表",
-    "apply": "应用到草稿",
+    "apply": "应用更改",
+    "unsaved": "有未保存的更改",
+    "defaultCatalog": "默认目录",
+    "preset": {
+      "off": "关闭思考",
+      "standard": "标准 (low·med·high)",
+      "extended": "扩展 (low~xhigh)",
+      "flagship": "旗舰 (low·high·max)"
+    },
     "identity": "基本信息",
     "capabilities": "模型能力",
     "imageInput": "图片输入",
@@ -107,6 +116,7 @@
     "loading": "正在扫描 11 个本地反代状态…",
     "gatewayTitle": "内置反代网关",
     "gatewayStarting": "正在启动…",
+    "connectedCount": "已连 {connected}/{total}",
     "magpieDetected": "已检测到本机 Magpie 配置",
     "importAllLocal": "一键导入全部本机登录 ({count})",
     "connected": "已连接",

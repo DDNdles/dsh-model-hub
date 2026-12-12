@@ -10,7 +10,7 @@
   <rect x="34" y="58" width="258" height="154" rx="10" fill="#F8FAFF" stroke="#E2E8F8" />
   <circle cx="48" cy="76" r="5" fill="#16A34A" fill-opacity="0.2" />
   <circle cx="48" cy="76" r="3" fill="#16A34A" />
-  <text x="60" y="80" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="11" font-weight="600" fill="#1E293B">Curated Vendors · Local Proxy Hub</text>
+  <text x="60" y="80" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="11" font-weight="600" fill="#1E293B">Local Proxies · Multi-Account Hub</text>
 
   <!-- Selected proxy group row -->
   <rect x="44" y="92" width="238" height="32" rx="8" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.2" />
@@ -24,16 +24,16 @@
   <circle cx="60" cy="147" r="6" fill="url(#mh_pv_en_teal)" />
   <text x="74" y="151" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="10.2" fill="#334155">Claude Code · Cursor · Kiro · Kimi</text>
 
-  <!-- Curated official row -->
+  <!-- Custom compatible row -->
   <rect x="44" y="170" width="238" height="30" rx="8" fill="#FFFFFF" stroke="#E5E9F5" />
   <circle cx="60" cy="185" r="6" fill="#93C5FD" />
-  <rect x="74" y="181" width="122" height="8" rx="4" fill="#CBD5E1" />
-  <rect x="218" y="177" width="54" height="16" rx="8" fill="#F1F5F9" />
-  <text x="245" y="188" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="8.5" font-weight="600" fill="#475569">Top 10</text>
+  <rect x="74" y="181" width="114" height="8" rx="4" fill="#CBD5E1" />
+  <rect x="204" y="177" width="68" height="16" rx="8" fill="#F1F5F9" />
+  <text x="238" y="188" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="8.5" font-weight="600" fill="#475569">Custom API</text>
 
   <!-- Left action footer -->
   <rect x="34" y="226" width="258" height="40" rx="10" fill="#F8FAFC" stroke="#E2E8F0" />
-  <text x="48" y="250" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="10.5" font-weight="500" fill="#475569">Import Local Auth · Sync to DSH</text>
+  <text x="48" y="250" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="10.5" font-weight="500" fill="#475569">Web Sign-In · One-Click Sync to DSH</text>
   <circle cx="272" cy="246" r="10" fill="#2563EB" />
   <path d="M268.5 246H275.5M272.5 243L275.5 246L272.5 249" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
 
@@ -88,7 +88,7 @@
 
   <!-- Clean footer -->
   <rect x="338" y="240" width="266" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-dasharray="3 3" />
-  <text x="471" y="255" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="10" fill="#64748B">Compact search · 1-click config · Reversible</text>
+  <text x="471" y="255" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="10" fill="#64748B">Native DSH UI · 1-Click Vision · Modal Config</text>
 
   <defs>
     <linearGradient id="mh_pv_en_blue" x1="0" y1="0" x2="1" y2="1">

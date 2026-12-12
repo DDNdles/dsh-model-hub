@@ -38,14 +38,23 @@
     "apiKey": "API Key",
     "apiKeyReplace": "API Key (configured, leave blank to keep)",
     "protocol": "Wire Protocol",
-    "selectedProvider": "Selected Provider"
+    "selectedProvider": "Selected Provider",
+    "keyMissing": "No API Key"
   },
   "models": {
     "edit": "Configure",
     "view": "View",
     "editTitle": "Model configuration",
     "backToList": "Back to models",
-    "apply": "Apply to draft",
+    "apply": "Apply",
+    "unsaved": "Unsaved changes",
+    "defaultCatalog": "Default catalog",
+    "preset": {
+      "off": "Off",
+      "standard": "Standard (low·med·high)",
+      "extended": "Extended (low–xhigh)",
+      "flagship": "Flagship (low·high·max)"
+    },
     "identity": "Basic information",
     "capabilities": "Model capabilities",
     "imageInput": "Image input",
@@ -107,6 +116,7 @@
     "loading": "Scanning 11 local reverse-proxy adapters…",
     "gatewayTitle": "Embedded Proxy Gateway",
     "gatewayStarting": "Starting…",
+    "connectedCount": "{connected}/{total} connected",
     "magpieDetected": "Local Magpie detected",
     "importAllLocal": "Import All Local Logins ({count})",
     "connected": "Connected",

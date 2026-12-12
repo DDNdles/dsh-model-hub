@@ -3,12 +3,15 @@ import {
   Button,
   Checkbox,
   IconPlusOutlineRegular,
+  IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
   IconTrashOutlineRegular,
+  IconWarningOutlineRegular,
   Input,
   Modal,
   Switch,
-} from './ui-primitives.js';
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives';
 import { formatTokenCapacity } from '../core/auto-config.js';
 import {
   PLUGIN_VERSION,
@@ -21,6 +24,7 @@ import {
   type ProxyAuthSessionView,
   type ProxyProviderStatus,
 } from '../core/types.js';
+import { OptionMenu } from './OptionMenu.js';
 import { ProxyLogo } from './proxy-logos.js';
 import { rpc } from './rpc.js';
 
@@ -53,7 +57,9 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
   const syncRequestId = useRef(0);
   const accountLabel = (account: ProxyAccountView) =>
     `${t('proxy.accountNumber').replace('{number}', String(account.index))}${account.label ? ` · ${account.label}` : ''}`;
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [gateway, setGateway] = useState<GatewayStatus | undefined>();
   const [, setPreferences] = useState<HubPreferences | undefined>();
   const [proxies, setProxies] = useState<ProxyProviderStatus[]>([]);
@@ -80,7 +86,8 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
   const [syncSaving, setSyncSaving] = useState(false);
   const [autoConfigOnSync, setAutoConfigOnSync] = useState(true);
 
-  const loadProxies = async () => {
+  const loadProxies = async (isManual = false) => {
+    if (isManual) setRefreshing(true);
     try {
       const res = await rpc<{
         gateway: GatewayStatus;
@@ -95,11 +102,12 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
       onToast(err instanceof Error ? err.message : String(err), true);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    void loadProxies();
+    void loadProxies(false);
   }, []);
 
   // Poll pending OAuth / device-code session
@@ -117,7 +125,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
           setAuthProvider(undefined);
           setAuthSession(undefined);
           setAuthError(undefined);
-          void loadProxies();
+          void loadProxies(false);
         }
       } catch {
         // ignore transient poll error
@@ -152,7 +160,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
       if (!res.ok) throw new Error(res.error || 'Import failed');
       onToast(t('proxy.importedOne').replace('{name}', provider.meta.shortName));
       closeAuthModal();
-      await loadProxies();
+      await loadProxies(false);
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -161,12 +169,16 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     }
   };
 
-  const handleAccountAction = async (provider: ProxyProviderStatus, accountId: string, action: 'signOut' | 'selectAccount') => {
+  const handleAccountAction = async (
+    provider: ProxyProviderStatus,
+    accountId: string,
+    action: 'signOut' | 'selectAccount',
+  ) => {
     setBusyId(provider.meta.id);
     try {
       await rpc(ctx, action, { providerId: provider.meta.id, accountId });
       if (action === 'signOut') onToast(t('proxy.signedOut').replace('{name}', provider.meta.shortName));
-      await loadProxies();
+      await loadProxies(false);
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -240,7 +252,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         onToast(t('proxy.signInSuccess').replace('{name}', provider.meta.shortName));
         setAuthProvider(undefined);
         setAuthSession(undefined);
-        await loadProxies();
+        await loadProxies(false);
       }
     } catch (err) {
       if (popup && !popup.closed) popup.close();
@@ -252,12 +264,10 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     }
   };
 
-  // Clicking primary "网页登录" immediately launches browser OAuth (method 0)
   const handleDirectWebSignIn = (provider: ProxyProviderStatus) => {
     void handleStartMethod(provider, 0);
   };
 
-  // Clicking secondary "其他方式" opens the method selector
   const handleOpenOtherMethods = (provider: ProxyProviderStatus) => {
     cancelActiveSession();
     setAuthProvider(provider);
@@ -296,8 +306,6 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
     const safeUrl = parsed.toString();
-    // Synchronous window.open inside click handler hits Electron's setWindowOpenHandler
-    // (shell.openExternal) in DSH Desktop, and opens a new tab in Web mode.
     const opened = window.open(safeUrl, '_blank', 'noopener,noreferrer');
     if (!opened && !isDesktopApp()) {
       void rpc(ctx, 'openUrl', { url: safeUrl }).catch(() => undefined);
@@ -317,7 +325,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         onToast(t('proxy.signInSuccess').replace('{name}', authProvider?.meta.shortName ?? next.providerId));
         setAuthProvider(undefined);
         setAuthSession(undefined);
-        await loadProxies();
+        await loadProxies(false);
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
@@ -389,7 +397,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
       );
       await onSyncRoute(built.routeId, built.profile, syncProvider.meta.shortName);
       setSyncProvider(undefined);
-      await loadProxies();
+      await loadProxies(false);
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -419,15 +427,17 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
   };
 
   if (loading) {
-    return <p className="dmh-muted">{t('proxy.loading')}</p>;
+    return <div className="dmh-empty" role="status">{t('proxy.loading')}</div>;
   }
 
   const hostStale = Boolean(gateway && gateway.hostVersion !== PLUGIN_VERSION);
+  const connectedCount = proxies.filter((p) => p.connected).length;
 
   return (
-    <div className="dmh-provider-list">
+    <div className="dmh-stack">
       {hostStale ? (
-        <div className="dmh-banner dmh-banner--warn">
+        <div className="dmh-alert dmh-alert--warn" role="alert">
+          <IconWarningOutlineRegular size={16} aria-hidden="true" />
           <span>
             {t('proxy.hostRestartRequired')
               .replace('{client}', PLUGIN_VERSION)
@@ -436,78 +446,100 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         </div>
       ) : null}
 
-      <div className="dmh-banner">
-        <div className="dmh-card-meta">
-          <strong>{t('proxy.gatewayTitle')}</strong>
-          <span>{gateway?.running ? gateway.baseUrl : t('proxy.gatewayStarting')}</span>
-          {gateway?.hostVersion ? (
-            <span className="dmh-badge">v{gateway.hostVersion}</span>
-          ) : null}
+      <div className="dmh-gateway-bar">
+        <div className="dmh-gateway-info">
+          <span
+            className={`dmh-status-dot${gateway?.running ? ' dmh-status-dot--live' : ''}`}
+            aria-hidden="true"
+          />
+          <span className="dmh-gateway-title">{t('proxy.gatewayTitle')}</span>
+          <span className="dmh-gateway-url">
+            {gateway?.running ? gateway.baseUrl : t('proxy.gatewayStarting')}
+          </span>
+          {gateway?.hostVersion ? <Tag tone="quiet">v{gateway.hostVersion}</Tag> : null}
+          <Tag tone={connectedCount > 0 ? 'success' : 'quiet'}>
+            {t('proxy.connectedCount')
+              .replace('{connected}', String(connectedCount))
+              .replace('{total}', String(proxies.length))}
+          </Tag>
         </div>
-        <div className="dmh-card-actions">
-          <Button variant="outline" size="sm" onClick={() => void loadProxies()}>
-            {t('actions.refresh')}
-          </Button>
-        </div>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={refreshing}
+          icon={<IconRefreshOutlineRegular size={14} />}
+          onClick={() => void loadProxies(true)}
+        >
+          {t('actions.refresh')}
+        </Button>
       </div>
 
-      <div className="dmh-proxy-grid">
+      <div className="dmh-list">
         {proxies.map((proxy) => {
           const isBusy = busyId === proxy.meta.id;
           const hasAltMethods = proxy.methods.length > 1 || Boolean(proxy.detectedLocal);
+          const accountCount = proxy.accounts?.length ?? 0;
+
           return (
-            <div
-              key={proxy.meta.id}
-              className={`dmh-proxy-card ${proxy.connected ? 'dmh-proxy-card--connected' : ''}`}
-            >
-              <div className="dmh-proxy-top">
-                <div className="dmh-proxy-identity">
-                  <div className="dmh-proxy-logo-box">
-                    <ProxyLogo id={proxy.meta.id} size={18} />
-                  </div>
-                  <div className="dmh-tile-text">
-                    <span className="dmh-tile-title">{proxy.meta.shortName}</span>
-                    <span className="dmh-tile-sub">
-                      {proxy.connected
-                        ? proxy.accountLabel || t('proxy.connected')
-                        : proxy.meta.localSourceHint}
-                    </span>
-                  </div>
+            <div key={proxy.meta.id} className="dmh-proxy-row">
+              <div className="dmh-proxy-left">
+                <div className="dmh-avatar">
+                  <ProxyLogo id={proxy.meta.id} size={18} />
                 </div>
-                {proxy.connected ? (
-                  <span className="dmh-badge dmh-badge--ok">
-                    {proxy.syncedToDsh
-                      ? t('proxy.syncedBadge').replace('{count}', String(proxy.syncedModelCount))
-                      : t('proxy.connected')}
+                <div className="dmh-row-copy">
+                  <div className="dmh-row-title-line">
+                    <span className="dmh-row-title">{proxy.meta.shortName}</span>
+                    {proxy.connected ? (
+                      <Tag tone="success">
+                        {proxy.syncedToDsh
+                          ? t('proxy.syncedBadge').replace('{count}', String(proxy.syncedModelCount))
+                          : t('proxy.connected')}
+                      </Tag>
+                    ) : (
+                      <Tag tone="quiet">{t('proxy.notConnected')}</Tag>
+                    )}
+                    {!proxy.connected && proxy.detectedLocal ? (
+                      <Tag tone="info">{t('proxy.localReady')}</Tag>
+                    ) : null}
+                  </div>
+                  <span className="dmh-row-sub">
+                    {proxy.connected
+                      ? proxy.accountLabel || t('proxy.connected')
+                      : proxy.meta.localSourceHint}
                   </span>
-                ) : (
-                  <span className="dmh-badge">{t('proxy.notConnected')}</span>
-                )}
+                  {proxy.lastError ? <span className="dmh-field-error">{proxy.lastError}</span> : null}
+                </div>
               </div>
 
-              {proxy.lastError ? <p className="dmh-row-error">{proxy.lastError}</p> : null}
-
-              <div className="dmh-proxy-footer">
+              <div className="dmh-actions-row">
                 {proxy.connected ? (
                   <>
                     <Button
-                      variant="primary"
+                      variant={proxy.syncedToDsh ? 'outline' : 'primary'}
                       size="sm"
                       disabled={!writable || isBusy}
                       onClick={() => void openSyncModal(proxy)}
                     >
                       {proxy.syncedToDsh ? t('proxy.updateModels') : t('proxy.importModels')}
                     </Button>
-                    {!proxy.meta.keyless && proxy.accounts?.length ? (
-                      <Button variant="outline" size="sm" disabled={!writable || isBusy} onClick={() => setAccountsProvider(proxy)}>
-                        {t('proxy.accounts')}
+                    {!proxy.meta.keyless && accountCount > 0 ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!writable || isBusy}
+                        onClick={() => setAccountsProvider(proxy)}
+                      >
+                        {accountCount > 1
+                          ? `${t('proxy.accounts')} (${accountCount})`
+                          : t('proxy.accounts')}
                       </Button>
                     ) : null}
                   </>
                 ) : (
                   <>
                     <Button
-                      variant="primary"
+                      variant="outline"
                       size="sm"
                       disabled={!writable || isBusy}
                       onClick={() => handleDirectWebSignIn(proxy)}
@@ -532,6 +564,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         })}
       </div>
 
+      {/* Multi-Account Modal */}
       {accountsProvider ? (() => {
         const proxy = proxies.find(({ meta }) => meta.id === accountsProvider.meta.id) ?? accountsProvider;
         const busy = busyId === proxy.meta.id;
@@ -542,31 +575,53 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
             description={t('proxy.accountsHint')}
             closeLabel={t('actions.close')}
             onClose={() => setAccountsProvider(undefined)}
+            footer={
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || (!proxy.methods.length && !proxy.detectedLocal)}
+                icon={<IconPlusOutlineRegular size={14} />}
+                onClick={() => {
+                  setAccountsProvider(undefined);
+                  if (proxy.methods.length > 1 || proxy.detectedLocal) handleOpenOtherMethods(proxy);
+                  else handleDirectWebSignIn(proxy);
+                }}
+              >
+                {t('proxy.addAccount')}
+              </Button>
+            }
           >
-            <div className="dmh-account-list">
+            <div className="dmh-list">
               {proxy.accounts.map((account) => (
-                <div className="dmh-row-between" key={account.id}>
-                  <span>{accountLabel(account)}</span>
-                  <div className="dmh-card-actions">
-                    {account.active ? <span className="dmh-badge dmh-badge--ok">{t('proxy.activeAccount')}</span> : (
-                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleAccountAction(proxy, account.id, 'selectAccount')}>
+                <div className="dmh-account-row" key={account.id}>
+                  <div className="dmh-row-title-line">
+                    <span className="dmh-row-title">{accountLabel(account)}</span>
+                    {account.active ? <Tag tone="success">{t('proxy.activeAccount')}</Tag> : null}
+                  </div>
+                  <div className="dmh-actions-row">
+                    {!account.active ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void handleAccountAction(proxy, account.id, 'selectAccount')}
+                      >
                         {t('proxy.useAccount')}
                       </Button>
-                    )}
-                    <Button variant="ghost" size="sm" disabled={busy} title={t('proxy.signOut')} aria-label={`${t('proxy.signOut')} ${accountLabel(account)}`} onClick={() => void handleAccountAction(proxy, account.id, 'signOut')}>
-                      <IconTrashOutlineRegular size={14} />
-                    </Button>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="dmh-icon-btn dmh-icon-btn--danger"
+                      disabled={busy}
+                      title={t('proxy.signOut')}
+                      aria-label={`${t('proxy.signOut')} ${accountLabel(account)}`}
+                      icon={<IconTrashOutlineRegular size={14} />}
+                      onClick={() => void handleAccountAction(proxy, account.id, 'signOut')}
+                    />
                   </div>
                 </div>
               ))}
-              <Button variant="outline" size="sm" disabled={busy || (!proxy.methods.length && !proxy.detectedLocal)} onClick={() => {
-                setAccountsProvider(undefined);
-                if (proxy.methods.length > 1 || proxy.detectedLocal) handleOpenOtherMethods(proxy);
-                else handleDirectWebSignIn(proxy);
-              }}>
-                <IconPlusOutlineRegular size={14} />
-                {t('proxy.addAccount')}
-              </Button>
             </div>
           </Modal>
         );
@@ -580,28 +635,31 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         closeLabel={t('actions.close')}
       >
         {authProvider ? (
-          <div className="dmh-provider-list">
+          <div className="dmh-stack">
             {authMode === 'session' ? (
               <>
                 {authBusy && !authSession ? (
-                  <p className="dmh-muted" style={{ margin: 0 }}>{t('proxy.openingBrowser')}</p>
+                  <p className="dmh-muted">{t('proxy.openingBrowser')}</p>
                 ) : null}
 
                 {authError && !authSession ? (
-                  <div className="dmh-banner dmh-banner--error">{authError}</div>
+                  <div className="dmh-alert dmh-alert--error" role="alert">
+                    <IconWarningOutlineRegular size={15} aria-hidden="true" />
+                    <span>{authError}</span>
+                  </div>
                 ) : null}
 
                 {authSession ? (
                   <>
                     {authSession.instructions ? (
-                      <p className="dmh-muted" style={{ margin: 0 }}>{authSession.instructions}</p>
+                      <p className="dmh-muted">{authSession.instructions}</p>
                     ) : null}
                     {authSession.userCode ? (
                       <div className="dmh-code-box">{authSession.userCode}</div>
                     ) : null}
                     {authSession.url ? (
-                      <div className="dmh-provider-list" style={{ gap: 6 }}>
-                        <div className="dmh-card-actions">
+                      <div className="dmh-stack dmh-stack--tight">
+                        <div className="dmh-actions-row">
                           <Button
                             variant="outline"
                             size="sm"
@@ -625,14 +683,21 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                       </div>
                     ) : null}
                     {authSession.status === 'awaiting_code' ? (
-                      <div className="dmh-row-between">
+                      <div className="dmh-inline-form">
                         <Input
+                          className="dmh-grow"
                           value={codeInput}
                           placeholder={t('proxy.codePlaceholder')}
                           onChange={(e) => setCodeInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && codeInput.trim() && !authBusy) {
+                              void handleSubmitCode();
+                            }
+                          }}
                         />
                         <Button
                           variant="primary"
+                          size="md"
                           disabled={authBusy || !codeInput.trim()}
                           onClick={() => void handleSubmitCode()}
                         >
@@ -641,17 +706,18 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                       </div>
                     ) : null}
                     {authSession.status === 'pending' ? (
-                      <p className="dmh-muted" style={{ margin: 0 }}>{t('proxy.waitingAuth')}</p>
+                      <p className="dmh-muted">{t('proxy.waitingAuth')}</p>
                     ) : null}
                     {authSession.status === 'failed' ? (
-                      <div className="dmh-banner dmh-banner--error">
-                        {authSession.error || t('proxy.authFailed')}
+                      <div className="dmh-alert dmh-alert--error" role="alert">
+                        <IconWarningOutlineRegular size={15} aria-hidden="true" />
+                        <span>{authSession.error || t('proxy.authFailed')}</span>
                       </div>
                     ) : null}
                   </>
                 ) : null}
 
-                <div className="dmh-row-between" style={{ paddingTop: 4 }}>
+                <div className="dmh-modal-footer-row">
                   {authError || authSession?.status === 'failed' ? (
                     <Button
                       variant="primary"
@@ -682,11 +748,12 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
             ) : null}
 
             {authMode === 'methods' ? (
-              <>
+              <div className="dmh-method-list">
                 {authProvider.methods.map((method) => (
                   <Button
                     key={method.index}
                     variant={method.index === 0 ? 'primary' : 'outline'}
+                    size="md"
                     disabled={authBusy}
                     onClick={() => handlePickMethod(authProvider, method)}
                   >
@@ -703,12 +770,12 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                     {`${t('proxy.importLocalBtn')} (${authProvider.detectedLocal.sourceLabel})`}
                   </Button>
                 ) : null}
-              </>
+              </div>
             ) : null}
 
             {authMode === 'prompts' && promptMethod ? (
-              <>
-                <p className="dmh-muted" style={{ margin: 0 }}>{promptMethod.label}</p>
+              <div className="dmh-stack">
+                <p className="dmh-muted">{promptMethod.label}</p>
                 {(promptMethod.prompts ?? []).map((prompt) => {
                   if (prompt.whenKey && prompt.whenValue && promptValues[prompt.whenKey] !== prompt.whenValue) {
                     return null;
@@ -716,21 +783,20 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                   const val = promptValues[prompt.key] ?? '';
                   return (
                     <div key={prompt.key} className="dmh-field">
-                      <label className="dmh-label">{prompt.message}</label>
+                      <span className="dmh-label">{prompt.message}</span>
                       {prompt.type === 'select' && prompt.options ? (
-                        <select
-                          className="dmh-select"
+                        <OptionMenu
+                          ariaLabel={prompt.message}
                           value={val}
-                          onChange={(e) =>
-                            setPromptValues((prev) => ({ ...prev, [prompt.key]: e.target.value }))
+                          options={prompt.options.map((opt) => ({
+                            value: opt.value,
+                            label: opt.label,
+                            hint: opt.hint,
+                          }))}
+                          onChange={(nextVal) =>
+                            setPromptValues((prev) => ({ ...prev, [prompt.key]: nextVal }))
                           }
-                        >
-                          {prompt.options.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.hint ? `${opt.label} (${opt.hint})` : opt.label}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       ) : (
                         <Input
                           type={prompt.type === 'password' ? 'password' : 'text'}
@@ -744,7 +810,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                     </div>
                   );
                 })}
-                <div className="dmh-row-between">
+                <div className="dmh-modal-footer-row">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -762,7 +828,7 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                     {t('actions.confirm')}
                   </Button>
                 </div>
-              </>
+              </div>
             ) : null}
           </div>
         ) : null}
@@ -775,15 +841,18 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
         title={syncProvider ? `${t('proxy.syncModalTitle')} · ${syncProvider.meta.shortName}` : ''}
         closeLabel={t('actions.close')}
         footer={
-          <div className="dmh-row-between" style={{ width: '100%' }}>
-            <Switch
-              checked={autoConfigOnSync}
-              label={t('models.autoOnImport')}
-              disabled={syncLoading || syncSaving}
-              onChange={(checked) => void toggleAutoPreference(checked)}
-            />
-            <div className="dmh-card-actions">
-              <Button variant="outline" onClick={() => setSyncProvider(undefined)}>
+          <div className="dmh-modal-footer-row">
+            <label className="dmh-switch-inline">
+              <Switch
+                checked={autoConfigOnSync}
+                label={t('models.autoOnImport')}
+                disabled={syncLoading || syncSaving}
+                onChange={(checked) => void toggleAutoPreference(checked)}
+              />
+              <span>{t('models.autoOnImport')}</span>
+            </label>
+            <div className="dmh-actions-row">
+              <Button variant="ghost" onClick={() => setSyncProvider(undefined)}>
                 {t('actions.cancel')}
               </Button>
               <Button
@@ -799,17 +868,16 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
           </div>
         }
       >
-        <div className="dmh-provider-list">
-          <div className="dmh-models-toolbar">
-            <div className="dmh-models-search">
-              <Input
-                icon={<IconSearchOutlineRegular size={14} />}
-                value={modelSearch}
-                placeholder={t('models.searchPlaceholder')}
-                onChange={(e) => setModelSearch(e.target.value)}
-              />
-            </div>
-            <div className="dmh-card-actions">
+        <div className="dmh-stack">
+          <div className="dmh-toolbar">
+            <Input
+              className="dmh-grow"
+              icon={<IconSearchOutlineRegular size={15} />}
+              value={modelSearch}
+              placeholder={t('models.searchPlaceholder')}
+              onChange={(e) => setModelSearch(e.target.value)}
+            />
+            <div className="dmh-actions-row">
               <Button
                 variant="ghost"
                 size="sm"
@@ -824,17 +892,24 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
           </div>
 
           {syncLoading ? (
-            <p className="dmh-muted">{t('proxy.discovering')}</p>
+            <div className="dmh-empty">{t('proxy.discovering')}</div>
           ) : filteredDiscovered.length === 0 ? (
-            <p className="dmh-muted">{t('models.noMatches')}</p>
+            <div className="dmh-empty">{t('models.noMatches')}</div>
           ) : (
-            <div className="dmh-modal-scroll">
-              {discovered.some((model) => model.fallback) ? <p className="dmh-muted dmh-model-empty">{t('proxy.catalogFallback')}</p> : null}
+            <div className="dmh-picker-scroll">
+              {discovered.some((model) => model.fallback) ? (
+                <div className="dmh-alert dmh-alert--warn">
+                  <IconWarningOutlineRegular size={14} aria-hidden="true" />
+                  <span>{t('proxy.catalogFallback')}</span>
+                </div>
+              ) : null}
               {filteredDiscovered.map((m) => {
                 const checked = selectedIds.has(m.id);
-                const efforts = m.reasoningEfforts ? Object.keys(m.reasoningEfforts).filter((k) => k !== 'off') : [];
+                const efforts = m.reasoningEfforts
+                  ? Object.keys(m.reasoningEfforts).filter((k) => k !== 'off')
+                  : [];
                 return (
-                  <div key={m.id} className="dmh-model-row-main">
+                  <div key={m.id} className="dmh-picker-row">
                     <Checkbox
                       checked={checked}
                       onChange={(next) => {
@@ -845,18 +920,20 @@ export function ProxyHubPanel({ ctx, t, writable, onSyncRoute, onToast }: ProxyH
                           return copy;
                         });
                       }}
-                      label={m.name}
                     />
-                    <span className="dmh-model-id">{m.id}</span>
-                    <div className="dmh-model-chips">
+                    <div className="dmh-picker-copy">
+                      <span className="dmh-model-name">{m.name}</span>
+                      {m.name !== m.id ? <span className="dmh-model-id">{m.id}</span> : null}
+                    </div>
+                    <div className="dmh-picker-tags">
                       {m.contextWindow ? (
-                        <span className="dmh-badge">{formatTokenCapacity(m.contextWindow)}</span>
+                        <Tag tone="quiet">{formatTokenCapacity(m.contextWindow)}</Tag>
                       ) : null}
                       {m.input.includes('image') ? (
-                        <span className="dmh-badge dmh-badge--ok">{t('models.visionOn')}</span>
+                        <Tag tone="success">{t('models.visionOn')}</Tag>
                       ) : null}
                       {efforts.length > 0 ? (
-                        <span className="dmh-badge dmh-badge--accent">{efforts.join('·')}</span>
+                        <Tag tone="outline">{efforts.join('·')}</Tag>
                       ) : null}
                     </div>
                   </div>

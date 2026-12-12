@@ -1,16 +1,21 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
+  IconCheckCircleOutlineRegular,
   IconChevronDownOutlineRegular,
   IconPlusOutlineRegular,
-  IconSettingsOutlineRegular,
   IconSearchOutlineRegular,
+  IconSettingsOutlineRegular,
   IconTrashOutlineRegular,
+  IconWarningOutlineRegular,
   Input,
   Modal,
+  Pill,
+  SegmentedControl,
   Switch,
-} from './ui-primitives.js';
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   applyAutoConfigToModel,
   autoConfigureModelList,
@@ -25,15 +30,20 @@ import {
   type ModelDraft,
   type ProxyProviderId,
 } from '../core/types.js';
-import { ModelEditor, ModelRowCompact } from './ModelRowCompact.js';
+import { ModelEditorModal, ModelRowCompact } from './ModelRowCompact.js';
+import { OptionMenu, type OptionMenuOption } from './OptionMenu.js';
 import { ProxyHubPanel } from './ProxyHubPanel.js';
 import { ProxyLogo } from './proxy-logos.js';
 import { loadModelCatalog } from './model-catalog.js';
 import { rpc } from './rpc.js';
 
 type ActiveTab = 'configured' | 'proxies' | 'add';
+type ProviderSubTab = 'models' | 'connection';
 type ModelFilter = 'all' | 'thinking' | 'vision';
+
 const MODEL_PAGE_SIZE = 40;
+const VALID_CRED_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_DESCRIBE_REFS = 64;
 
 function matchesModel(model: ModelDraft, query: string): boolean {
   return `${model.name ?? ''} ${model.id}`.toLowerCase().includes(query);
@@ -57,9 +67,6 @@ interface DirectoryRow {
   readonly catalogModels?: readonly ModelDraft[];
 }
 
-const VALID_CRED_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const MAX_DESCRIBE_REFS = 64;
-
 interface DiscoveredCandidate {
   readonly id: string;
   readonly name?: string;
@@ -68,12 +75,27 @@ interface DiscoveredCandidate {
   readonly inputModalities?: readonly string[];
 }
 
-const SUPPORTED_PROTOCOLS: readonly { id: DshWireProtocol; label: string }[] = [
-  { id: 'openai-completions', label: 'OpenAI Chat Completions' },
-  { id: 'openai-responses', label: 'OpenAI Responses' },
-  { id: 'anthropic-messages', label: 'Anthropic Messages' },
-  { id: 'google-generative-ai', label: 'Google Gemini' },
+const SUPPORTED_PROTOCOLS: readonly OptionMenuOption<DshWireProtocol>[] = [
+  { value: 'openai-completions', label: 'OpenAI Chat Completions', hint: '/v1/chat/completions' },
+  { value: 'openai-responses', label: 'OpenAI Responses', hint: '/v1/responses' },
+  { value: 'anthropic-messages', label: 'Anthropic Messages', hint: '/v1/messages' },
+  { value: 'google-generative-ai', label: 'Google Gemini', hint: 'Generative Language API' },
 ];
+
+function shortProtocolLabel(api?: string): string | undefined {
+  switch (api) {
+    case 'openai-completions':
+      return 'OpenAI';
+    case 'openai-responses':
+      return 'Responses';
+    case 'anthropic-messages':
+      return 'Anthropic';
+    case 'google-generative-ai':
+      return 'Gemini';
+    default:
+      return undefined;
+  }
+}
 
 function deriveKeyRef(provider: string): string {
   return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
@@ -95,18 +117,37 @@ function findProxyIdByRoute(routeId: string): ProxyProviderId | undefined {
 function normalizeModelsArray(raw: unknown): ModelDraft[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && typeof (item as any).id === 'string'))
-    .map((item) => ({ ...item, id: String(item.id) } as ModelDraft));
+    .filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object' && typeof (item as any).id === 'string'),
+    )
+    .map((item) => ({ ...item, id: String(item.id) }) as ModelDraft);
+}
+
+function providerMonogram(name: string): string {
+  const clean = name.trim();
+  if (!clean) return 'M';
+  const words = clean.split(/[\s\-_/]+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
 }
 
 export interface ModelsHubSectionProps {
   readonly ctx?: any;
   readonly t?: (key: string) => string;
-  readonly renderSlot?: (slotName: string, ownerProps: Record<string, unknown>, opts?: Record<string, unknown>) => React.ReactNode;
+  readonly renderSlot?: (
+    slotName: string,
+    ownerProps: Record<string, unknown>,
+    opts?: Record<string, unknown>,
+  ) => React.ReactNode;
 }
 
 export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSectionProps) {
   const t = translate ?? ((k: string) => k);
+  const topTabsId = useId();
+  const providerSubTabId = useId();
 
   const [tab, setTab] = useState<ActiveTab>('configured');
   const [loading, setLoading] = useState(true);
@@ -117,19 +158,17 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
   // Expanded provider inline editing state
   const [expandedProvider, setExpandedProvider] = useState<string | undefined>();
-  const [providerSection, setProviderSection] = useState<'models' | 'connection'>('models');
+  const [providerSection, setProviderSection] = useState<ProviderSubTab>('models');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [draftModels, setDraftModels] = useState<ModelDraft[]>([]);
-  const [editingModelId, setEditingModelId] = useState<string>();
-  const modelEditTrigger = useRef<HTMLButtonElement>();
-  const modelSearchInput = useRef<HTMLInputElement>(null);
+  const [editingModelId, setEditingModelId] = useState<string | undefined>();
   const [draftBaseURL, setDraftBaseURL] = useState('');
   const [draftDisplayName, setDraftDisplayName] = useState('');
-  const [draftApi, setDraftApi] = useState<string>('openai-completions');
+  const [draftApi, setDraftApi] = useState<DshWireProtocol>('openai-completions');
   const [draftApiKey, setDraftApiKey] = useState('');
   const [savingProvider, setSavingProvider] = useState(false);
 
-  // Compact list filters (Pain Point #2)
+  // Compact list filters
   const [modelSearch, setModelSearch] = useState('');
   const [modelFilter, setModelFilter] = useState<ModelFilter>('all');
   const [modelLimit, setModelLimit] = useState(MODEL_PAGE_SIZE);
@@ -154,11 +193,14 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const [customBaseURL, setCustomBaseURL] = useState('');
   const [customApiKey, setCustomApiKey] = useState('');
   const [addingProvider, setAddingProvider] = useState(false);
+
+  // Drag-and-drop manual ordering
   const [providerOrder, setProviderOrder] = useState<string[]>(() => {
     try {
-      const stored = typeof window === 'undefined'
-        ? null
-        : window.localStorage.getItem('dsh-model-hub.provider-order');
+      const stored =
+        typeof window === 'undefined'
+          ? null
+          : window.localStorage.getItem('dsh-model-hub.provider-order');
       const value = stored ? JSON.parse(stored) : [];
       return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
     } catch {
@@ -191,7 +233,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     }
     try {
       const [registeredRes, directoryRes, settingsRes, catalogRes] = await Promise.all([
-        ctx.remote.llm?.listProviders ? ctx.remote.llm.listProviders() : Promise.resolve({ ok: true, value: [] }),
+        ctx.remote.llm?.listProviders
+          ? ctx.remote.llm.listProviders()
+          : Promise.resolve({ ok: true, value: [] }),
         ctx.remote.llm?.listConfigurableProviders
           ? ctx.remote.llm.listConfigurableProviders()
           : Promise.resolve({ ok: true, value: [] }),
@@ -207,14 +251,20 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       // DSH SettingsController.describe() returns namespaces keyed by `ns` with layered `value`, `base`, `user`
       const namespaces = new Map<string, any>();
       for (const ns of settingsView?.namespaces ?? []) {
-        const key = typeof ns?.ns === 'string' && ns.ns ? ns.ns : typeof ns?.namespace === 'string' ? ns.namespace : '';
+        const key =
+          typeof ns?.ns === 'string' && ns.ns
+            ? ns.ns
+            : typeof ns?.namespace === 'string'
+              ? ns.namespace
+              : '';
         if (key) namespaces.set(key, ns);
       }
       const piAiNs = namespaces.get('llm-pi-ai');
       setPiAiRevision(typeof piAiNs?.revision === 'number' ? piAiNs.revision : undefined);
 
       // Map active catalog models per provider group (used for deepseek-account and inherited defaults)
-      const catalogGroups: any[] = catalogRes?.ok && Array.isArray(catalogRes.value?.groups) ? catalogRes.value.groups : [];
+      const catalogGroups: any[] =
+        catalogRes?.ok && Array.isArray(catalogRes.value?.groups) ? catalogRes.value.groups : [];
       const hasCatalog = catalogRes?.ok === true && Array.isArray(catalogRes.value?.groups);
       const catalogModelsByProvider = new Map<string, ModelDraft[]>();
       for (const group of catalogGroups) {
@@ -227,7 +277,11 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
             ...(typeof m.contextWindow === 'number' ? { contextWindow: m.contextWindow } : {}),
             ...(typeof m.maxTokens === 'number' ? { maxTokens: m.maxTokens } : {}),
             ...(Array.isArray(m.inputModalities)
-              ? { input: m.inputModalities.filter((x: unknown): x is 'text' | 'image' => x === 'text' || x === 'image') }
+              ? {
+                  input: m.inputModalities.filter(
+                    (x: unknown): x is 'text' | 'image' => x === 'text' || x === 'image',
+                  ),
+                }
               : {}),
           }));
         catalogModelsByProvider.set(group.id, list);
@@ -238,7 +292,11 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       const combinedEntries: any[] = [...directory];
 
       // Ensure any provider present under llm-pi-ai.providers (e.g. magpie, custom routes) is never omitted
-      const piAiProvidersSources = [piAiNs?.value?.providers, piAiNs?.resolved?.providers, piAiNs?.user?.providers];
+      const piAiProvidersSources = [
+        piAiNs?.value?.providers,
+        piAiNs?.resolved?.providers,
+        piAiNs?.user?.providers,
+      ];
       for (const source of piAiProvidersSources) {
         if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
         for (const [providerId, rawProfile] of Object.entries(source as Record<string, any>)) {
@@ -246,7 +304,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
           declaredSet.add(providerId);
           combinedEntries.push({
             provider: providerId,
-            displayName: (rawProfile && typeof rawProfile.displayName === 'string' && rawProfile.displayName) || providerId,
+            displayName:
+              (rawProfile && typeof rawProfile.displayName === 'string' && rawProfile.displayName) ||
+              providerId,
             settingsNs: 'llm-pi-ai',
             settingsPath: ['providers', providerId],
             declared: true,
@@ -280,11 +340,25 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
 
       for (const entry of combinedEntries) {
         const ns = entry.settingsNs ? namespaces.get(entry.settingsNs) : undefined;
-        const pathSegs: readonly string[] = Array.isArray(entry.settingsPath) ? entry.settingsPath : [];
+        const pathSegs: readonly string[] = Array.isArray(entry.settingsPath)
+          ? entry.settingsPath
+          : [];
         const nsValue = ns?.value ?? ns?.resolved;
-        const resolved = ns ? (pathSegs.length > 0 ? getNestedValue(nsValue, pathSegs) : nsValue) : undefined;
-        const user = ns ? (pathSegs.length > 0 ? getNestedValue(ns?.user, pathSegs) : ns?.user) : undefined;
-        const base = ns ? (pathSegs.length > 0 ? getNestedValue(ns?.base, pathSegs) : ns?.base) : undefined;
+        const resolved = ns
+          ? pathSegs.length > 0
+            ? getNestedValue(nsValue, pathSegs)
+            : nsValue
+          : undefined;
+        const user = ns
+          ? pathSegs.length > 0
+            ? getNestedValue(ns?.user, pathSegs)
+            : ns?.user
+          : undefined;
+        const base = ns
+          ? pathSegs.length > 0
+            ? getNestedValue(ns?.base, pathSegs)
+            : ns?.base
+          : undefined;
         const profile = (resolved && typeof resolved === 'object'
           ? resolved
           : user && typeof user === 'object'
@@ -320,13 +394,19 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
           if (Array.isArray(credRes.value)) {
             for (const item of credRes.value) {
               if (item?.ref) {
-                credMap.set(item.ref, { configured: item.configured === true, writable: item.writable === true });
+                credMap.set(item.ref, {
+                  configured: item.configured === true,
+                  writable: item.writable === true,
+                });
               }
             }
           } else if (typeof credRes.value === 'object') {
             for (const [ref, item] of Object.entries(credRes.value as Record<string, any>)) {
               if (item && typeof item === 'object') {
-                credMap.set(ref, { configured: item.configured === true, writable: item.writable === true });
+                credMap.set(ref, {
+                  configured: item.configured === true,
+                  writable: item.writable === true,
+                });
               }
             }
           }
@@ -336,7 +416,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       const builtRows: DirectoryRow[] = [];
       for (const entry of combinedEntries) {
         const info = rawProfiles.get(entry.provider);
-        const pathSegs: readonly string[] = Array.isArray(entry.settingsPath) ? entry.settingsPath : [];
+        const pathSegs: readonly string[] = Array.isArray(entry.settingsPath)
+          ? entry.settingsPath
+          : [];
         const profile = (info?.resolved && typeof info.resolved === 'object'
           ? info.resolved
           : info?.user && typeof info.user === 'object'
@@ -350,7 +432,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         const catalogModels = catalogModelsByProvider.get(entry.provider);
 
         if (isAccount && hasCatalog && (!catalogModels || catalogModels.length === 0)) {
-          // Match native DSH: hide deepseek-account when the user has no active account models
           continue;
         }
 
@@ -432,6 +513,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       return ai - bi;
     });
   }, [rows, providerOrder]);
+
   useLayoutEffect(() => {
     const previousTops = previousProviderTops.current;
     if (!previousTops) return;
@@ -458,6 +540,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     });
     return () => window.cancelAnimationFrame(frame);
   }, [configuredRows]);
+
   const openProviderEditor = (row: DirectoryRow, query = '') => {
     setEditingModelId(undefined);
     if (expandedProvider === row.provider) {
@@ -468,7 +551,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     setProviderSection('models');
     setDraftDisplayName(row.profile.displayName ?? row.displayName ?? row.provider);
     setDraftBaseURL(row.profile.baseURL ?? row.defaultBaseURL ?? '');
-    setDraftApi(row.profile.api ?? 'openai-completions');
+    setDraftApi((row.profile.api as DshWireProtocol) || 'openai-completions');
     setDraftApiKey('');
     setDraftModels(normalizeModelsArray(row.profile.models));
     setModelSearch(query);
@@ -496,7 +579,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       let ops: Array<Record<string, unknown>>;
 
       if (row.settingsPath.length === 0 && row.settingsNs) {
-        // Top-level namespace (e.g. llm-deepseek-api-key): mutate individual keys at root
         ops = [];
         const trimmedUrl = draftBaseURL.trim();
         if (trimmedUrl) {
@@ -615,15 +697,20 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         ...(candidate.contextWindow ? { contextWindow: candidate.contextWindow } : {}),
         ...(candidate.maxTokens ? { maxTokens: candidate.maxTokens } : {}),
         ...(candidate.inputModalities?.length
-          ? { input: candidate.inputModalities.filter((x): x is 'text' | 'image' => x === 'text' || x === 'image') }
+          ? {
+              input: candidate.inputModalities.filter(
+                (x): x is 'text' | 'image' => x === 'text' || x === 'image',
+              ),
+            }
           : {}),
       };
       nextList.push(
-        autoOnDiscover ? applyAutoConfigToModel(base, draftApi, readUpstreamModelHint(candidate), false).model : base,
+        autoOnDiscover
+          ? applyAutoConfigToModel(base, draftApi, readUpstreamModelHint(candidate), false).model
+          : base,
       );
     }
 
-    // Preserve any user-pinned models that weren't in the discovery response
     for (const leftover of byId.values()) {
       if (discoverSelected.has(leftover.id)) nextList.push(leftover);
     }
@@ -639,7 +726,16 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       const managedRef = deriveKeyRef(deleteRow.provider);
       const res = await ctx.remote.settings.mutate(
         deleteRow.settingsNs || 'llm-pi-ai',
-        [{ op: 'unset', path: [...(deleteRow.settingsPath.length ? deleteRow.settingsPath : ['providers', deleteRow.provider])] }],
+        [
+          {
+            op: 'unset',
+            path: [
+              ...(deleteRow.settingsPath.length
+                ? deleteRow.settingsPath
+                : ['providers', deleteRow.provider]),
+            ],
+          },
+        ],
         deleteRow.settingsNs === 'llm-pi-ai' ? piAiRevision : undefined,
       );
       if (!res?.ok) throw new Error(res?.error?.message || 'Delete failed.');
@@ -657,7 +753,11 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     }
   };
 
-  const handleSyncProxyRoute = async (routeId: string, profile: Record<string, unknown>, label: string) => {
+  const handleSyncProxyRoute = async (
+    routeId: string,
+    profile: Record<string, unknown>,
+    label: string,
+  ) => {
     if (!ctx?.remote?.settings?.mutate) {
       throw new Error('DSH settings service is unavailable.');
     }
@@ -679,7 +779,10 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       showToast(t('add.customRequired'), true);
       return;
     }
-    if (rows.some((row) => row.provider === routeId) || PROXY_PROVIDER_IDS.some((id) => id === routeId)) {
+    if (
+      rows.some((row) => row.provider === routeId) ||
+      PROXY_PROVIDER_IDS.some((id) => id === routeId)
+    ) {
       showToast('A provider with this route ID already exists.', true);
       return;
     }
@@ -723,23 +826,39 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   };
 
   const activeExpandedRow = configuredRows.find((r) => r.provider === expandedProvider);
-  const editingModel = editingModelId === undefined ? undefined : draftModels.find((model) => model.id === editingModelId);
-  const closeModelEditor = () => {
-    setEditingModelId(undefined);
-    window.requestAnimationFrame(() => {
-      const trigger = modelEditTrigger.current;
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-      else modelSearchInput.current?.focus({ preventScroll: true });
-    });
-  };
-  const readOnlyModels = activeExpandedRow?.provider === 'deepseek-account' || !activeExpandedRow?.settingsNs
-    ? activeExpandedRow?.catalogModels
-    : undefined;
+  const editingModel =
+    editingModelId === undefined
+      ? undefined
+      : draftModels.find((model) => model.id === editingModelId);
+
+  const readOnlyModels =
+    activeExpandedRow?.provider === 'deepseek-account' || !activeExpandedRow?.settingsNs
+      ? activeExpandedRow?.catalogModels
+      : undefined;
+
+  const isExpandedDirty = useMemo(() => {
+    if (!activeExpandedRow || activeExpandedRow.provider === 'deepseek-account' || !activeExpandedRow.settingsNs) {
+      return false;
+    }
+    const savedName = activeExpandedRow.profile.displayName ?? activeExpandedRow.displayName ?? activeExpandedRow.provider;
+    const savedBase = activeExpandedRow.profile.baseURL ?? activeExpandedRow.defaultBaseURL ?? '';
+    const savedApi = (activeExpandedRow.profile.api as string) || 'openai-completions';
+    const savedModels = normalizeModelsArray(activeExpandedRow.profile.models);
+    if (draftApiKey.trim().length > 0) return true;
+    if (draftDisplayName !== savedName) return true;
+    if (draftBaseURL !== savedBase) return true;
+    if (draftApi !== savedApi) return true;
+    return JSON.stringify(draftModels) !== JSON.stringify(savedModels);
+  }, [activeExpandedRow, draftApi, draftApiKey, draftBaseURL, draftDisplayName, draftModels]);
+
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
     return (readOnlyModels ?? draftModels).filter((m) => {
       if (!matchesModel(m, q)) return false;
-      if (modelFilter === 'thinking' && (!m.reasoningEfforts || Object.keys(m.reasoningEfforts).length === 0)) {
+      if (
+        modelFilter === 'thinking' &&
+        (!m.reasoningEfforts || Object.keys(m.reasoningEfforts).length === 0)
+      ) {
         return false;
       }
       if (modelFilter === 'vision' && !(Array.isArray(m.input) && m.input.includes('image'))) {
@@ -750,541 +869,678 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   }, [draftModels, readOnlyModels, modelSearch, modelFilter]);
 
   const catalogQuery = catalogSearch.trim().toLowerCase();
-  const providerMatches = (row: DirectoryRow) => `${row.displayName} ${row.provider}`.toLowerCase().includes(catalogQuery);
-  const visibleProviders = catalogQuery ? configuredRows.filter((row) =>
-    row.provider === expandedProvider || providerMatches(row) ||
-    (row.provider === 'deepseek-account' || !row.settingsNs
-      ? row.catalogModels ?? []
-      : normalizeModelsArray(row.profile.models)).some((model) => matchesModel(model, catalogQuery))) : configuredRows;
+  const providerMatches = (row: DirectoryRow) =>
+    `${row.displayName} ${row.provider}`.toLowerCase().includes(catalogQuery);
+  const visibleProviders = catalogQuery
+    ? configuredRows.filter(
+        (row) =>
+          row.provider === expandedProvider ||
+          providerMatches(row) ||
+          (row.provider === 'deepseek-account' || !row.settingsNs
+            ? row.catalogModels ?? []
+            : normalizeModelsArray(row.profile.models)
+          ).some((model) => matchesModel(model, catalogQuery)),
+      )
+    : configuredRows;
+
   const updateModelSearch = (value: string) => {
     setModelSearch(value);
     setModelLimit(MODEL_PAGE_SIZE);
   };
-  const renderModelSearch = () => (
-    <div className="dmh-models-search">
-      <Input
-        ref={modelSearchInput}
-        icon={<IconSearchOutlineRegular size={14} />}
-        value={modelSearch}
-        aria-label={t('models.searchPlaceholder')}
-        placeholder={t('models.searchPlaceholder')}
-        onChange={(event) => updateModelSearch(event.target.value)}
-      />
-    </div>
-  );
-  const renderMoreModels = () => filteredModels.length > modelLimit ? (
-    <Button variant="ghost" size="sm" onClick={() => setModelLimit((limit) => limit + MODEL_PAGE_SIZE)}>
-      {t('models.showMore').replace('{remaining}', String(filteredModels.length - modelLimit))}
-    </Button>
-  ) : null;
+
+  const quickAddModel = () => {
+    const id = newModelId.trim();
+    if (!id) return;
+    if (!draftModels.some((m) => m.id === id)) {
+      const auto = applyAutoConfigToModel({ id }, draftApi, undefined, false).model;
+      setDraftModels((prev) => [auto, ...prev]);
+    }
+    setNewModelId('');
+  };
+
+  const toggleRowVision = (modelId: string) => {
+    if (!writable) return;
+    setDraftModels((prev) =>
+      prev.map((m) => {
+        if (m.id !== modelId) return m;
+        const hasImage = Boolean(m.input?.includes('image'));
+        return { ...m, input: hasImage ? ['text'] : ['text', 'image'] };
+      }),
+    );
+  };
 
   return (
     <div className="dmh-root">
-      <div className="dmh-header">
-        <div className="dmh-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'configured'}
-            className={`dmh-tab ${tab === 'configured' ? 'dmh-tab--active' : ''}`}
-            onClick={() => setTab('configured')}
-          >
-            {t('tabs.configured')}
-            <span className="dmh-badge">{configuredRows.length}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'proxies'}
-            className={`dmh-tab ${tab === 'proxies' ? 'dmh-tab--active' : ''}`}
-            onClick={() => { setEditingModelId(undefined); setTab('proxies'); }}
-          >
-            {t('tabs.proxies')}
-            <span className="dmh-badge dmh-badge--accent">11</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'add'}
-            className={`dmh-tab ${tab === 'add' ? 'dmh-tab--active' : ''}`}
-            onClick={() => { setEditingModelId(undefined); setTab('add'); }}
-          >
-            <IconPlusOutlineRegular size={13} />
-            {t('tabs.add')}
-          </button>
-        </div>
+      {/* Top Navigation Row */}
+      <div className="dmh-top">
+        <SegmentedControl<ActiveTab>
+          id={topTabsId}
+          label={t('settings.title')}
+          value={tab}
+          onChange={(next) => {
+            setEditingModelId(undefined);
+            setTab(next);
+          }}
+          options={[
+            {
+              value: 'configured',
+              label: `${t('tabs.configured')} (${configuredRows.length})`,
+            },
+            {
+              value: 'proxies',
+              label: `${t('tabs.proxies')} (${PROXY_PROVIDER_IDS.length})`,
+            },
+            {
+              value: 'add',
+              label: t('tabs.add'),
+            },
+          ]}
+        />
       </div>
 
+      {/* Inline Feedback Alerts */}
       {toast ? (
         <div
           role="status"
-          className={`dmh-banner ${toast.isError ? 'dmh-banner--error' : 'dmh-banner--success'}`}
+          className={`dmh-alert ${toast.isError ? 'dmh-alert--error' : 'dmh-alert--success'}`}
         >
-          <span>{toast.text}</span>
+          {toast.isError ? (
+            <IconWarningOutlineRegular size={16} aria-hidden="true" />
+          ) : (
+            <IconCheckCircleOutlineRegular size={16} aria-hidden="true" />
+          )}
+          <span className="dmh-alert-text">{toast.text}</span>
           <Button variant="ghost" size="sm" onClick={() => setToast(undefined)}>
             {t('actions.close')}
           </Button>
         </div>
       ) : null}
 
-      {!writable ? <div className="dmh-banner">{t('messages.readOnly')}</div> : null}
-
-      {/* TAB 1: CONFIGURED PROVIDERS WITH COMPACT SEARCHABLE MODEL LIST */}
-      {tab === 'configured' ? (
-        loading ? (
-          <p className="dmh-muted">{t('messages.loading')}</p>
-        ) : configuredRows.length === 0 ? (
-          <div className="dmh-banner">
-            <span>{t('messages.noProviders')}</span>
-            <div className="dmh-card-actions">
-              <Button variant="primary" size="sm" onClick={() => setTab('proxies')}>
-                {t('tabs.proxies')}
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setTab('add')}>
-                {t('tabs.add')}
-              </Button>
-            </div>
-          </div>
-        ) : (
-      <div className="dmh-provider-browser">
-        <Input
-          icon={<IconSearchOutlineRegular size={16} />}
-          aria-label={t('models.catalogSearch')}
-          placeholder={t('models.catalogSearch')}
-          value={catalogSearch}
-          onChange={(event) => setCatalogSearch(event.target.value)}
-        />
-        <div className="dmh-provider-list">
-            {visibleProviders.length === 0 ? <p className="dmh-muted">{t('models.noMatches')}</p> : null}
-            {visibleProviders.map((row) => {
-              const isOpen = expandedProvider === row.provider;
-              const proxyId = findProxyIdByRoute(row.provider);
-              const isAccount = row.provider === 'deepseek-account';
-              const isReadOnlyProvider = isAccount || !row.settingsNs;
-              const isRootNs = row.settingsPath.length === 0 && Boolean(row.settingsNs);
-              const toggleProvider = () => openProviderEditor(row, catalogQuery && !providerMatches(row) ? catalogQuery : '');
-
-              return (
-                <div
-                  key={row.provider}
-                  ref={(element) => {
-                    if (element) providerElements.current.set(row.provider, element);
-                    else providerElements.current.delete(row.provider);
-                  }}
-                  className={`dmh-card${isOpen ? ' dmh-card--open' : ''}${dragProvider === row.provider ? ' dmh-card--dragging' : ''}${dragOverProvider === row.provider ? ' dmh-card--drop-target' : ''}`}
-                  onDragOver={(event) => {
-                    if (dragProvider && dragProvider !== row.provider) {
-                      event.preventDefault();
-                      setDragOverProvider(row.provider);
-                    }
-                  }}
-                  onDragLeave={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                      setDragOverProvider((current) => current === row.provider ? undefined : current);
-                    }
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setDragOverProvider(undefined);
-                    if (!dragProvider || dragProvider === row.provider) return;
-                    const next = [...configuredRows];
-                    const from = next.findIndex((item) => item.provider === dragProvider);
-                    const to = next.findIndex((item) => item.provider === row.provider);
-                    if (from < 0 || to < 0) return;
-                    previousProviderTops.current = new Map(
-                      [...providerElements.current].map(([id, element]) => [id, element.getBoundingClientRect().top]),
-                    );
-                    const [moved] = next.splice(from, 1);
-                    next.splice(to, 0, moved!);
-                    setProviderOrder(next.map((item) => item.provider));
-                    setDragProvider(undefined);
-                  }}
-                >
-                  <div
-                    className="dmh-card-head"
-                    draggable={!catalogQuery}
-                    onDragStart={(event) => {
-                      setDragProvider(row.provider);
-                      setDragOverProvider(undefined);
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('text/plain', row.provider);
-                    }}
-                    onDragEnd={() => {
-                      setDragProvider(undefined);
-                      setDragOverProvider(undefined);
-                    }}
-                    onClick={toggleProvider}
-                  >
-                    <div className="dmh-card-head-left">
-                      {proxyId ? <ProxyLogo id={proxyId} size={18} /> : null}
-                      <span className="dmh-card-name">{row.displayName}</span>
-                    </div>
-
-                    <div className="dmh-card-actions" onClick={(e) => e.stopPropagation()}>
-                      <Button variant="ghost" size="sm" aria-expanded={isOpen} onClick={toggleProvider}>
-                        {t('models.section')}
-                        <span className={`dmh-provider-chevron${isOpen ? ' dmh-provider-chevron--open' : ''}`}>
-                          <IconChevronDownOutlineRegular size={14} />
-                        </span>
-                      </Button>
-                      {row.removable && writable ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={t('actions.remove')}
-                          onClick={() => setDeleteRow(row)}
-                        >
-                          <IconTrashOutlineRegular size={14} />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {row.error ? (
-                    <div className="dmh-card-body">
-                      <p className="dmh-row-error">{row.error}</p>
-                    </div>
-                  ) : null}
-
-                  {isOpen && isReadOnlyProvider ? (
-                    <div className="dmh-card-body dmh-provider-panel">
-                      <div className="dmh-models-toolbar">{renderModelSearch()}</div>
-                      {row.catalogModels && row.catalogModels.length > 0 ? (
-                        <div className="dmh-models-scroll">
-                          {filteredModels.length === 0 ? <p className="dmh-muted dmh-model-empty">{t('models.noMatches')}</p> : null}
-                          {filteredModels.slice(0, modelLimit).map((m) => (
-                            <div key={m.id} className="dmh-model-row">
-                              <div className="dmh-model-row-main">
-                                <div className="dmh-model-id-col">
-                                  <span className="dmh-model-name">{m.name || m.id}</span>
-                                  <span className="dmh-model-id">{m.id}</span>
-                                </div>
-                                <div className="dmh-model-chips">
-                                  {m.contextWindow ? (
-                                    <span className="dmh-badge">{formatTokenCapacity(m.contextWindow)}</span>
-                                  ) : null}
-                                  {m.input?.includes('image') ? (
-                                    <span className="dmh-badge dmh-badge--ok">{t('models.visionOn')}</span>
-                                  ) : null}
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                          {renderMoreModels()}
-                        </div>
-                      ) : (
-                        <p className="dmh-muted" style={{ margin: 0 }}>{t('models.emptyHint')}</p>
-                      )}
-                    </div>
-                  ) : null}
-
-                  {isOpen && !isReadOnlyProvider ? (
-                    <div className="dmh-card-body dmh-provider-panel">
-                      {providerSection === 'models' && editingModel ? (
-                        <ModelEditor
-                          key={editingModel.id}
-                          model={editingModel}
-                          providerName={row.displayName}
-                          protocol={draftApi}
-                          disabled={!writable}
-                          otherIds={draftModels.map((model) => model.id)}
-                          t={t}
-                          onClose={closeModelEditor}
-                          onApply={(updated) => {
-                            setDraftModels((current) => current.map((model) => model.id === editingModel.id ? updated : model));
-                            closeModelEditor();
-                          }}
-                        />
-                      ) : null}
-                      <div className="dmh-provider-overview" hidden={Boolean(editingModel)}>
-                      <div className="dmh-provider-sections">
-                        <Button variant={providerSection === 'models' ? 'outline' : 'ghost'} size="sm" aria-pressed={providerSection === 'models'} onClick={() => setProviderSection('models')}>
-                          {t('models.section')}
-                        </Button>
-                        <Button variant={providerSection === 'connection' ? 'outline' : 'ghost'} size="sm" aria-pressed={providerSection === 'connection'} onClick={() => setProviderSection('connection')}>
-                          {t('models.connection')}
-                        </Button>
-                      </div>
-                      {providerSection === 'connection' ? <div className="dmh-form-grid">
-                        {!isRootNs ? (
-                          <label className="dmh-field">
-                            <span className="dmh-label">{t('form.displayName')}</span>
-                            <Input
-                              value={draftDisplayName}
-                              disabled={!writable}
-                              onChange={(e) => setDraftDisplayName(e.target.value)}
-                            />
-                          </label>
-                        ) : null}
-                        <label className="dmh-field">
-                          <span className="dmh-label">{t('form.baseURL')}</span>
-                          <Input
-                            value={draftBaseURL}
-                            placeholder={row.defaultBaseURL || 'https://api.example.com/v1'}
-                            disabled={!writable}
-                            onChange={(e) => setDraftBaseURL(e.target.value)}
-                          />
-                        </label>
-                        {!proxyId ? (
-                          <label className="dmh-field">
-                            <span className="dmh-label">
-                              {row.keyConfigured ? t('form.apiKeyReplace') : t('form.apiKey')}
-                            </span>
-                            <Input
-                              type="password"
-                              value={draftApiKey}
-                              placeholder={row.keyConfigured ? '••••••••' : 'sk-...'}
-                              disabled={!writable}
-                              onChange={(e) => setDraftApiKey(e.target.value)}
-                            />
-                          </label>
-                        ) : null}
-                        {!isRootNs && (row.declared || row.profile.api) ? (
-                          <label className="dmh-field">
-                            <span className="dmh-label">{t('form.protocol')}</span>
-                            <select
-                              className="dmh-select"
-                              value={draftApi}
-                              disabled={!writable}
-                              onChange={(e) => setDraftApi(e.target.value)}
-                            >
-                              {SUPPORTED_PROTOCOLS.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        ) : null}
-                      </div> : null}
-
-                      {providerSection === 'models' ? <>
-                      <div className="dmh-models-toolbar">
-                        {renderModelSearch()}
-
-                        <div className="dmh-filter-pills">
-                          {(['all', 'thinking', 'vision'] as const).map((f) => (
-                            <button
-                              key={f}
-                              type="button"
-                              className={`dmh-chip ${modelFilter === f ? 'dmh-chip--on' : ''}`}
-                              aria-pressed={modelFilter === f}
-                              onClick={() => { setModelFilter(f); setModelLimit(MODEL_PAGE_SIZE); }}
-                            >
-                              {t(`models.filter.${f}`)}
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="dmh-card-actions">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!writable || draftModels.length === 0}
-                            onClick={() => void handleBatchAutoConfigure()}
-                          >
-                            <IconSettingsOutlineRegular size={14} />
-                            {t('models.autoAll')}
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!writable}
-                            onClick={() => void handleOpenDiscover(row)}
-                          >
-                            {t('models.discover')}
-                          </Button>
-                        </div>
-                      </div>
-
-                      {/* Bounded Scrollable Compact Model List */}
-                      <div className="dmh-models-scroll dmh-model-table">
-                        {filteredModels.length === 0 ? (
-                          <div className="dmh-muted dmh-model-empty">
-                            {draftModels.length === 0 ? t('models.emptyHint') : t('models.noMatches')}
-                          </div>
-                        ) : (
-                          filteredModels.slice(0, modelLimit).map((model) => {
-                            return (
-                              <ModelRowCompact
-                                key={model.id}
-                                model={model}
-                                disabled={!writable}
-                                t={t}
-                                onEdit={(trigger) => {
-                                  modelEditTrigger.current = trigger;
-                                  setEditingModelId(model.id);
-                                }}
-                                onRemove={() => {
-                                  setDraftModels((prev) => prev.filter((item) => item.id !== model.id));
-                                }}
-                              />
-                            );
-                          })
-                        )}
-                        {renderMoreModels()}
-                      </div>
-
-                      <div className="dmh-row-between">
-                        <div className="dmh-card-actions dmh-model-add">
-                          <Input
-                            value={newModelId}
-                            placeholder={t('models.quickAddPlaceholder')}
-                            disabled={!writable}
-                            onChange={(e) => setNewModelId(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && newModelId.trim()) {
-                                const id = newModelId.trim();
-                                if (!draftModels.some((m) => m.id === id)) {
-                                  const auto = applyAutoConfigToModel({ id }, draftApi, undefined, false).model;
-                                  setDraftModels((prev) => [auto, ...prev]);
-                                }
-                                setNewModelId('');
-                              }
-                            }}
-                          />
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!writable || !newModelId.trim()}
-                            onClick={() => {
-                              const id = newModelId.trim();
-                              if (!id) return;
-                              if (!draftModels.some((m) => m.id === id)) {
-                                const auto = applyAutoConfigToModel({ id }, draftApi, undefined, false).model;
-                                setDraftModels((prev) => [auto, ...prev]);
-                              }
-                              setNewModelId('');
-                            }}
-                          >
-                            <IconPlusOutlineRegular size={13} />
-                            {t('models.addOne')}
-                          </Button>
-                        </div>
-                      </div>
-                      </> : null}
-                      <div className="dmh-provider-save">
-                        <div className="dmh-card-actions">
-                          <Button variant="ghost" size="sm" onClick={() => setExpandedProvider(undefined)}>
-                            {t('actions.cancel')}
-                          </Button>
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={!writable || savingProvider}
-                            onClick={() => void handleSaveProvider(row)}
-                          >
-                            {savingProvider ? t('actions.saving') : t('actions.save')}
-                          </Button>
-                        </div>
-                      </div>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {renderSlot && row.settingsNs
-                    ? renderSlot(
-                        'settings.models.provider-card',
-                        {
-                          provider: {
-                            provider: row.provider,
-                            displayName: row.displayName,
-                            settingsNs: row.settingsNs,
-                            settingsPath: row.settingsPath,
-                            active: row.active,
-                          },
-                          configured: row.configured,
-                          keyConfigured: row.keyConfigured,
-                        },
-                        { entryKey: row.settingsNs },
-                      )
-                    : null}
-                </div>
-              );
-            })}
-          </div>
+      {!writable ? (
+        <div className="dmh-alert dmh-alert--warn" role="status">
+          <IconWarningOutlineRegular size={16} aria-hidden="true" />
+          <span>{t('messages.readOnly')}</span>
         </div>
-        )
       ) : null}
 
-      {/* TAB 2: 11 MAGPIE REVERSE PROXIES (IN dsh-session-import ORDER) */}
-      {tab === 'proxies' ? (
-        <ProxyHubPanel
-          ctx={ctx}
-          t={t}
-          writable={writable}
-          onSyncRoute={handleSyncProxyRoute}
-          onToast={showToast}
-        />
-      ) : null}
-
-      {/* TAB 3: CUSTOM ROUTE */}
-      {tab === 'add' ? (
-        <div className="dmh-provider-list">
-          <div className="dmh-card">
-            <div className="dmh-card-body">
-              <div className="dmh-form-grid">
-                <label className="dmh-field">
-                  <span className="dmh-label">{t('add.customId')}</span>
-                  <Input
-                    value={customRouteId}
-                    placeholder="my-gateway"
-                    disabled={!writable}
-                    onChange={(e) => setCustomRouteId(e.target.value)}
-                  />
-                </label>
-                <label className="dmh-field">
-                  <span className="dmh-label">{t('form.displayName')}</span>
-                  <Input
-                    value={customDisplayName}
-                    placeholder="My Custom Gateway"
-                    disabled={!writable}
-                    onChange={(e) => setCustomDisplayName(e.target.value)}
-                  />
-                </label>
-                <label className="dmh-field">
-                  <span className="dmh-label">{t('form.protocol')}</span>
-                  <select className="dmh-select" value={customProtocol} disabled={!writable}
-                    onChange={(event) => setCustomProtocol(event.target.value as DshWireProtocol)}>
-                    {SUPPORTED_PROTOCOLS.map((protocol) => <option key={protocol.id} value={protocol.id}>{protocol.label}</option>)}
-                  </select>
-                </label>
-                <label className="dmh-field">
-                  <span className="dmh-label">{t('form.baseURL')}</span>
-                  <Input
-                    value={customBaseURL}
-                    placeholder="https://api.example.com/v1"
-                    disabled={!writable}
-                    onChange={(e) => setCustomBaseURL(e.target.value)}
-                  />
-                </label>
-                <label className="dmh-field">
-                  <span className="dmh-label">{t('form.apiKey')}</span>
-                  <Input
-                    type="password"
-                    value={customApiKey}
-                    placeholder="sk-..."
-                    disabled={!writable}
-                    onChange={(e) => setCustomApiKey(e.target.value)}
-                  />
-                </label>
-              </div>
-              <div className="dmh-row-between">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={!writable || addingProvider}
-                  onClick={() => void handleAddCustomProvider()}
-                >
-                  {addingProvider ? t('actions.saving') : t('add.createCustom')}
+      {/* TAB 1: CONFIGURED PROVIDERS */}
+      {tab === 'configured' ? (
+        <div className="dmh-tab-body">
+          {loading ? (
+            <div className="dmh-empty" role="status">
+              {t('messages.loading')}
+            </div>
+          ) : configuredRows.length === 0 ? (
+            <div className="dmh-empty-box">
+              <p className="dmh-muted">{t('messages.noProviders')}</p>
+              <div className="dmh-actions-row">
+                <Button variant="primary" size="sm" onClick={() => setTab('proxies')}>
+                  {t('tabs.proxies')}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setTab('add')}>
+                  {t('tabs.add')}
                 </Button>
               </div>
+            </div>
+          ) : (
+            <div className="dmh-stack">
+              <Input
+                type="search"
+                icon={<IconSearchOutlineRegular size={16} />}
+                aria-label={t('models.catalogSearch')}
+                placeholder={t('models.catalogSearch')}
+                value={catalogSearch}
+                onChange={(event) => setCatalogSearch(event.target.value)}
+              />
+
+              <div className="dmh-list">
+                {visibleProviders.length === 0 ? (
+                  <div className="dmh-empty">{t('models.noMatches')}</div>
+                ) : null}
+
+                {visibleProviders.map((row) => {
+                  const isOpen = expandedProvider === row.provider;
+                  const proxyId = findProxyIdByRoute(row.provider);
+                  const isAccount = row.provider === 'deepseek-account';
+                  const isReadOnlyProvider = isAccount || !row.settingsNs;
+                  const isRootNs = row.settingsPath.length === 0 && Boolean(row.settingsNs);
+                  const rowModels = isReadOnlyProvider
+                    ? row.catalogModels ?? []
+                    : isOpen
+                      ? draftModels
+                      : normalizeModelsArray(row.profile.models);
+                  const protocolTag = shortProtocolLabel(row.profile.api);
+                  const toggleProvider = () =>
+                    openProviderEditor(row, catalogQuery && !providerMatches(row) ? catalogQuery : '');
+
+                  return (
+                    <div
+                      key={row.provider}
+                      ref={(element) => {
+                        if (element) providerElements.current.set(row.provider, element);
+                        else providerElements.current.delete(row.provider);
+                      }}
+                      className={`dmh-provider-item${isOpen ? ' dmh-provider-item--open' : ''}${
+                        dragProvider === row.provider ? ' dmh-provider-item--dragging' : ''
+                      }${dragOverProvider === row.provider ? ' dmh-provider-item--drop-target' : ''}`}
+                      onDragOver={(event) => {
+                        if (dragProvider && dragProvider !== row.provider) {
+                          event.preventDefault();
+                          setDragOverProvider(row.provider);
+                        }
+                      }}
+                      onDragLeave={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                          setDragOverProvider((cur) => (cur === row.provider ? undefined : cur));
+                        }
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setDragOverProvider(undefined);
+                        if (!dragProvider || dragProvider === row.provider) return;
+                        const next = [...configuredRows];
+                        const from = next.findIndex((item) => item.provider === dragProvider);
+                        const to = next.findIndex((item) => item.provider === row.provider);
+                        if (from < 0 || to < 0) return;
+                        previousProviderTops.current = new Map(
+                          [...providerElements.current].map(([id, el]) => [
+                            id,
+                            el.getBoundingClientRect().top,
+                          ]),
+                        );
+                        const [moved] = next.splice(from, 1);
+                        next.splice(to, 0, moved!);
+                        setProviderOrder(next.map((item) => item.provider));
+                        setDragProvider(undefined);
+                      }}
+                    >
+                      <div
+                        className="dmh-provider-head"
+                        draggable={!catalogQuery}
+                        onDragStart={(event) => {
+                          setDragProvider(row.provider);
+                          setDragOverProvider(undefined);
+                          event.dataTransfer.effectAllowed = 'move';
+                          event.dataTransfer.setData('text/plain', row.provider);
+                        }}
+                        onDragEnd={() => {
+                          setDragProvider(undefined);
+                          setDragOverProvider(undefined);
+                        }}
+                        onClick={toggleProvider}
+                      >
+                        <div className="dmh-provider-identity">
+                          <div className="dmh-avatar">
+                            {proxyId ? (
+                              <ProxyLogo id={proxyId} size={18} />
+                            ) : (
+                              <span className="dmh-avatar-monogram">
+                                {providerMonogram(row.displayName)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="dmh-row-copy">
+                            <div className="dmh-row-title-line">
+                              <span className="dmh-row-title">{row.displayName}</span>
+                              <Tag tone="quiet">
+                                {rowModels.length > 0
+                                  ? t('badges.modelCount').replace('{count}', String(rowModels.length))
+                                  : t('models.defaultCatalog')}
+                              </Tag>
+                              {proxyId ? (
+                                <Tag tone="info">{t('badges.proxy')}</Tag>
+                              ) : protocolTag ? (
+                                <Tag tone="outline">{protocolTag}</Tag>
+                              ) : null}
+                              {!isReadOnlyProvider && !proxyId && !row.keyConfigured ? (
+                                <Tag tone="warning">{t('form.keyMissing')}</Tag>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div
+                          className="dmh-actions-row"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {row.removable && writable ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="dmh-icon-btn dmh-icon-btn--danger"
+                              aria-label={t('actions.remove')}
+                              title={t('actions.remove')}
+                              icon={<IconTrashOutlineRegular size={14} />}
+                              onClick={() => setDeleteRow(row)}
+                            />
+                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="dmh-icon-btn"
+                            aria-expanded={isOpen}
+                            aria-label={isOpen ? t('actions.collapse') : t('actions.manage')}
+                            onClick={toggleProvider}
+                          >
+                            <span className={`dmh-chevron${isOpen ? ' dmh-chevron--open' : ''}`}>
+                              <IconChevronDownOutlineRegular size={15} />
+                            </span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      {row.error ? (
+                        <div className="dmh-inline-error-wrap">
+                          <span className="dmh-field-error">{row.error}</span>
+                        </div>
+                      ) : null}
+
+                      {/* Read-only provider expansion (e.g. deepseek-account) */}
+                      {isOpen && isReadOnlyProvider ? (
+                        <div className="dmh-provider-drawer">
+                          <Input
+                            type="search"
+                            icon={<IconSearchOutlineRegular size={15} />}
+                            value={modelSearch}
+                            aria-label={t('models.searchPlaceholder')}
+                            placeholder={t('models.searchPlaceholder')}
+                            onChange={(event) => updateModelSearch(event.target.value)}
+                          />
+                          {row.catalogModels && row.catalogModels.length > 0 ? (
+                            <div className="dmh-model-list">
+                              {filteredModels.length === 0 ? (
+                                <div className="dmh-empty">{t('models.noMatches')}</div>
+                              ) : null}
+                              {filteredModels.slice(0, modelLimit).map((m) => (
+                                <div key={m.id} className="dmh-model-row dmh-model-row--readonly">
+                                  <div className="dmh-model-main">
+                                    <span className="dmh-model-title-line">
+                                      <span className="dmh-model-name">{m.name || m.id}</span>
+                                      {m.contextWindow ? (
+                                        <Tag tone="quiet">
+                                          {formatTokenCapacity(m.contextWindow)}
+                                        </Tag>
+                                      ) : null}
+                                    </span>
+                                    {m.name && m.name !== m.id ? (
+                                      <span className="dmh-model-id">{m.id}</span>
+                                    ) : null}
+                                  </div>
+                                  {m.input?.includes('image') ? (
+                                    <Tag tone="success">{t('models.visionOn')}</Tag>
+                                  ) : null}
+                                </div>
+                              ))}
+                              {filteredModels.length > modelLimit ? (
+                                <div className="dmh-load-more">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setModelLimit((limit) => limit + MODEL_PAGE_SIZE)}
+                                  >
+                                    {t('models.showMore').replace(
+                                      '{remaining}',
+                                      String(filteredModels.length - modelLimit),
+                                    )}
+                                  </Button>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <p className="dmh-muted">{t('models.emptyHint')}</p>
+                          )}
+                        </div>
+                      ) : null}
+
+                      {/* Editable provider expansion */}
+                      {isOpen && !isReadOnlyProvider ? (
+                        <div className="dmh-provider-drawer">
+                          <div className="dmh-drawer-bar">
+                            <SegmentedControl<ProviderSubTab>
+                              id={`${providerSubTabId}-${row.provider}`}
+                              label={row.displayName}
+                              value={providerSection}
+                              onChange={setProviderSection}
+                              options={[
+                                {
+                                  value: 'models',
+                                  label: `${t('models.section')} (${draftModels.length})`,
+                                },
+                                {
+                                  value: 'connection',
+                                  label: t('models.connection'),
+                                },
+                              ]}
+                            />
+                            {providerSection === 'models' ? (
+                              <div className="dmh-actions-row">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={!writable || draftModels.length === 0}
+                                  icon={<IconSettingsOutlineRegular size={14} />}
+                                  onClick={() => void handleBatchAutoConfigure()}
+                                >
+                                  {t('models.autoAll')}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={!writable}
+                                  onClick={() => void handleOpenDiscover(row)}
+                                >
+                                  {t('models.discover')}
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+
+                          {providerSection === 'connection' ? (
+                            <div className="dmh-form-grid">
+                              {!isRootNs ? (
+                                <label className="dmh-field">
+                                  <span className="dmh-label">{t('form.displayName')}</span>
+                                  <Input
+                                    value={draftDisplayName}
+                                    disabled={!writable}
+                                    onChange={(e) => setDraftDisplayName(e.target.value)}
+                                  />
+                                </label>
+                              ) : null}
+                              <label className="dmh-field">
+                                <span className="dmh-label">{t('form.baseURL')}</span>
+                                <Input
+                                  value={draftBaseURL}
+                                  placeholder={row.defaultBaseURL || 'https://api.example.com/v1'}
+                                  disabled={!writable}
+                                  onChange={(e) => setDraftBaseURL(e.target.value)}
+                                />
+                              </label>
+                              {!proxyId ? (
+                                <label className="dmh-field">
+                                  <span className="dmh-label">
+                                    {row.keyConfigured ? t('form.apiKeyReplace') : t('form.apiKey')}
+                                  </span>
+                                  <Input
+                                    type="password"
+                                    value={draftApiKey}
+                                    placeholder={row.keyConfigured ? '••••••••' : 'sk-...'}
+                                    disabled={!writable}
+                                    onChange={(e) => setDraftApiKey(e.target.value)}
+                                  />
+                                </label>
+                              ) : null}
+                              {!isRootNs && (row.declared || row.profile.api) ? (
+                                <div className="dmh-field">
+                                  <span className="dmh-label">{t('form.protocol')}</span>
+                                  <OptionMenu<DshWireProtocol>
+                                    ariaLabel={t('form.protocol')}
+                                    value={draftApi}
+                                    options={SUPPORTED_PROTOCOLS}
+                                    disabled={!writable}
+                                    onChange={setDraftApi}
+                                  />
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          {providerSection === 'models' ? (
+                            <>
+                              <div className="dmh-toolbar">
+                                <Input
+                                  type="search"
+                                  className="dmh-grow"
+                                  icon={<IconSearchOutlineRegular size={15} />}
+                                  value={modelSearch}
+                                  aria-label={t('models.searchPlaceholder')}
+                                  placeholder={t('models.searchPlaceholder')}
+                                  onChange={(event) => updateModelSearch(event.target.value)}
+                                />
+                                <div className="dmh-pill-row">
+                                  {(['all', 'thinking', 'vision'] as const).map((f) => (
+                                    <Pill
+                                      key={f}
+                                      active={modelFilter === f}
+                                      aria-pressed={modelFilter === f}
+                                      onClick={() => {
+                                        setModelFilter(f);
+                                        setModelLimit(MODEL_PAGE_SIZE);
+                                      }}
+                                    >
+                                      {t(`models.filter.${f}`)}
+                                    </Pill>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="dmh-model-list">
+                                {filteredModels.length === 0 ? (
+                                  <div className="dmh-empty">
+                                    {draftModels.length === 0
+                                      ? t('models.emptyHint')
+                                      : t('models.noMatches')}
+                                  </div>
+                                ) : (
+                                  filteredModels.slice(0, modelLimit).map((model) => (
+                                    <ModelRowCompact
+                                      key={model.id}
+                                      model={model}
+                                      disabled={!writable}
+                                      t={t}
+                                      onToggleVision={() => toggleRowVision(model.id)}
+                                      onEdit={() => setEditingModelId(model.id)}
+                                      onRemove={() =>
+                                        setDraftModels((prev) =>
+                                          prev.filter((item) => item.id !== model.id),
+                                        )
+                                      }
+                                    />
+                                  ))
+                                )}
+                                {filteredModels.length > modelLimit ? (
+                                  <div className="dmh-load-more">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() =>
+                                        setModelLimit((limit) => limit + MODEL_PAGE_SIZE)
+                                      }
+                                    >
+                                      {t('models.showMore').replace(
+                                        '{remaining}',
+                                        String(filteredModels.length - modelLimit),
+                                      )}
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+
+                              <div className="dmh-inline-form">
+                                <Input
+                                  className="dmh-grow"
+                                  value={newModelId}
+                                  placeholder={t('models.quickAddPlaceholder')}
+                                  disabled={!writable}
+                                  onChange={(e) => setNewModelId(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && newModelId.trim()) {
+                                      quickAddModel();
+                                    }
+                                  }}
+                                />
+                                <Button
+                                  variant="outline"
+                                  size="md"
+                                  disabled={!writable || !newModelId.trim()}
+                                  icon={<IconPlusOutlineRegular size={14} />}
+                                  onClick={quickAddModel}
+                                >
+                                  {t('models.addOne')}
+                                </Button>
+                              </div>
+                            </>
+                          ) : null}
+
+                          <div className="dmh-drawer-footer">
+                            <span className="dmh-dirty-hint">
+                              {isExpandedDirty ? t('models.unsaved') : ''}
+                            </span>
+                            <div className="dmh-actions-row">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setExpandedProvider(undefined)}
+                              >
+                                {t('actions.cancel')}
+                              </Button>
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={!writable || savingProvider}
+                                onClick={() => void handleSaveProvider(row)}
+                              >
+                                {savingProvider ? t('actions.saving') : t('actions.save')}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {renderSlot && row.settingsNs
+                        ? renderSlot(
+                            'settings.models.provider-card',
+                            {
+                              provider: {
+                                provider: row.provider,
+                                displayName: row.displayName,
+                                settingsNs: row.settingsNs,
+                                settingsPath: row.settingsPath,
+                                active: row.active,
+                              },
+                              configured: row.configured,
+                              keyConfigured: row.keyConfigured,
+                            },
+                            { entryKey: row.settingsNs },
+                          )
+                        : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* TAB 2: 11 MAGPIE REVERSE PROXIES */}
+      {tab === 'proxies' ? (
+        <div className="dmh-tab-body">
+          <ProxyHubPanel
+            ctx={ctx}
+            t={t}
+            writable={writable}
+            onSyncRoute={handleSyncProxyRoute}
+            onToast={showToast}
+          />
+        </div>
+      ) : null}
+
+      {/* TAB 3: ADD CUSTOM COMPATIBLE PROVIDER */}
+      {tab === 'add' ? (
+        <div className="dmh-tab-body">
+          <div className="dmh-add-card">
+            <div className="dmh-section-head">
+              <span className="dmh-section-label">{t('add.customTab')}</span>
+              <Button variant="ghost" size="sm" onClick={() => setTab('proxies')}>
+                {t('add.goProxiesHint')}
+              </Button>
+            </div>
+
+            <div className="dmh-form-grid">
+              <label className="dmh-field">
+                <span className="dmh-label">{t('add.customId')}</span>
+                <Input
+                  value={customRouteId}
+                  placeholder="my-gateway"
+                  disabled={!writable}
+                  onChange={(e) => setCustomRouteId(e.target.value)}
+                />
+              </label>
+              <label className="dmh-field">
+                <span className="dmh-label">{t('form.displayName')}</span>
+                <Input
+                  value={customDisplayName}
+                  placeholder="My Custom Gateway"
+                  disabled={!writable}
+                  onChange={(e) => setCustomDisplayName(e.target.value)}
+                />
+              </label>
+              <label className="dmh-field dmh-field--full">
+                <span className="dmh-label">{t('form.baseURL')}</span>
+                <Input
+                  value={customBaseURL}
+                  placeholder="https://api.example.com/v1"
+                  disabled={!writable}
+                  onChange={(e) => setCustomBaseURL(e.target.value)}
+                />
+              </label>
+              <div className="dmh-field">
+                <span className="dmh-label">{t('form.protocol')}</span>
+                <OptionMenu<DshWireProtocol>
+                  ariaLabel={t('form.protocol')}
+                  value={customProtocol}
+                  options={SUPPORTED_PROTOCOLS}
+                  disabled={!writable}
+                  onChange={setCustomProtocol}
+                />
+              </div>
+              <label className="dmh-field">
+                <span className="dmh-label">{t('form.apiKey')}</span>
+                <Input
+                  type="password"
+                  value={customApiKey}
+                  placeholder="sk-..."
+                  disabled={!writable}
+                  onChange={(e) => setCustomApiKey(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="dmh-drawer-footer">
+              <span />
+              <Button
+                variant="primary"
+                size="md"
+                disabled={!writable || addingProvider}
+                onClick={() => void handleAddCustomProvider()}
+              >
+                {addingProvider ? t('actions.saving') : t('add.createCustom')}
+              </Button>
             </div>
           </div>
         </div>
       ) : null}
 
       {renderSlot ? renderSlot('settings.models.footer', {}) : null}
+
+      {/* Single Model Editor Modal */}
+      <ModelEditorModal
+        open={Boolean(editingModel && activeExpandedRow)}
+        model={editingModel}
+        providerName={activeExpandedRow?.displayName ?? ''}
+        protocol={draftApi}
+        disabled={!writable}
+        otherIds={draftModels.map((model) => model.id)}
+        t={t}
+        onClose={() => setEditingModelId(undefined)}
+        onApply={(updated) => {
+          setDraftModels((current) =>
+            current.map((model) => (model.id === editingModelId ? updated : model)),
+          );
+          setEditingModelId(undefined);
+        }}
+      />
 
       {/* Online Model Discovery Picker Modal */}
       <Modal
@@ -1293,52 +1549,65 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         title={`${t('models.discoverTitle')}${activeExpandedRow ? ` · ${activeExpandedRow.displayName}` : ''}`}
         closeLabel={t('actions.close')}
         footer={
-          <div className="dmh-row-between" style={{ width: '100%' }}>
-            <Switch
-              checked={autoOnDiscover}
-              label={t('models.autoOnImport')}
-              onChange={setAutoOnDiscover}
-            />
-            <div className="dmh-card-actions">
-              <Button variant="outline" onClick={() => setDiscoverOpen(false)}>
+          <div className="dmh-modal-footer-row">
+            <label className="dmh-switch-inline">
+              <Switch
+                checked={autoOnDiscover}
+                label={t('models.autoOnImport')}
+                onChange={setAutoOnDiscover}
+              />
+              <span>{t('models.autoOnImport')}</span>
+            </label>
+            <div className="dmh-actions-row">
+              <Button variant="ghost" onClick={() => setDiscoverOpen(false)}>
                 {t('actions.cancel')}
               </Button>
-              <Button variant="primary" disabled={discoverSelected.size === 0} onClick={handleConfirmDiscover}>
+              <Button
+                variant="primary"
+                disabled={discoverSelected.size === 0}
+                onClick={handleConfirmDiscover}
+              >
                 {t('models.applySelected').replace('{count}', String(discoverSelected.size))}
               </Button>
             </div>
           </div>
         }
       >
-        <div className="dmh-provider-list">
-          <div className="dmh-models-toolbar">
-            <div className="dmh-models-search">
-              <Input
-                icon={<IconSearchOutlineRegular size={14} />}
-                value={discoverSearch}
-                placeholder={t('models.searchPlaceholder')}
-                onChange={(e) => setDiscoverSearch(e.target.value)}
-              />
+        <div className="dmh-stack">
+          <div className="dmh-toolbar">
+            <Input
+              className="dmh-grow"
+              icon={<IconSearchOutlineRegular size={15} />}
+              value={discoverSearch}
+              placeholder={t('models.searchPlaceholder')}
+              onChange={(e) => setDiscoverSearch(e.target.value)}
+            />
+            <div className="dmh-actions-row">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDiscoverSelected(new Set(discoverList.map((m) => m.id)))}
+              >
+                {t('actions.selectAll')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setDiscoverSelected(new Set())}>
+                {t('actions.clearAll')}
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setDiscoverSelected(new Set(discoverList.map((m) => m.id)))}
-            >
-              {t('actions.selectAll')}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setDiscoverSelected(new Set())}>
-              {t('actions.clearAll')}
-            </Button>
           </div>
+
           {discoverBusy ? (
-            <p className="dmh-muted">{t('proxy.discovering')}</p>
+            <div className="dmh-empty">{t('proxy.discovering')}</div>
           ) : (
-            <div className="dmh-modal-scroll">
+            <div className="dmh-picker-scroll">
               {discoverList
                 .filter((m) => {
                   const q = discoverSearch.trim().toLowerCase();
-                  return !q || m.id.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q);
+                  return (
+                    !q ||
+                    m.id.toLowerCase().includes(q) ||
+                    (m.name || '').toLowerCase().includes(q)
+                  );
                 })
                 .map((c) => {
                   const preview = autoOnDiscover
@@ -1348,7 +1617,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                     ? Object.keys(preview.reasoningEfforts).filter((k) => k !== 'off')
                     : [];
                   return (
-                    <div key={c.id} className="dmh-model-row-main">
+                    <div key={c.id} className="dmh-picker-row">
                       <Checkbox
                         checked={discoverSelected.has(c.id)}
                         onChange={(checked) => {
@@ -1359,18 +1628,22 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                             return next;
                           });
                         }}
-                        label={c.name || c.id}
                       />
-                      <span className="dmh-model-id">{c.id}</span>
-                      <div className="dmh-model-chips">
+                      <div className="dmh-picker-copy">
+                        <span className="dmh-model-name">{c.name || c.id}</span>
+                        {c.name && c.name !== c.id ? (
+                          <span className="dmh-model-id">{c.id}</span>
+                        ) : null}
+                      </div>
+                      <div className="dmh-picker-tags">
                         {preview.contextWindow ? (
-                          <span className="dmh-badge">{formatTokenCapacity(preview.contextWindow)}</span>
+                          <Tag tone="quiet">{formatTokenCapacity(preview.contextWindow)}</Tag>
                         ) : null}
                         {preview.input?.includes('image') ? (
-                          <span className="dmh-badge dmh-badge--ok">{t('models.visionOn')}</span>
+                          <Tag tone="success">{t('models.visionOn')}</Tag>
                         ) : null}
                         {efforts.length > 0 ? (
-                          <span className="dmh-badge dmh-badge--accent">{efforts.join('·')}</span>
+                          <Tag tone="outline">{efforts.join('·')}</Tag>
                         ) : null}
                       </div>
                     </div>
@@ -1390,14 +1663,19 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
         closeLabel={t('actions.close')}
         tone="warning"
         footer={
-          <>
-            <Button variant="outline" disabled={deleting} onClick={() => setDeleteRow(undefined)}>
+          <div className="dmh-actions-row">
+            <Button variant="ghost" disabled={deleting} onClick={() => setDeleteRow(undefined)}>
               {t('actions.cancel')}
             </Button>
-            <Button variant="outline" className="dmh-danger-button" disabled={deleting} onClick={() => void handleDeleteProvider()}>
+            <Button
+              variant="outline"
+              className="dmh-danger-btn"
+              disabled={deleting}
+              onClick={() => void handleDeleteProvider()}
+            >
               {deleting ? t('actions.deleting') : t('actions.remove')}
             </Button>
-          </>
+          </div>
         }
       />
     </div>

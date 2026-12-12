@@ -1,4 +1,4 @@
-export const PLUGIN_VERSION = '0.1.14';
+export const PLUGIN_VERSION = '0.1.15';
 
 export const PROXY_PROVIDER_IDS = [
   'codex',
