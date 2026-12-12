@@ -8,7 +8,6 @@ import {
   IconSearchOutlineRegular,
   IconTrashOutlineRegular,
   Input,
-  Menu,
   Modal,
   Switch,
 } from './ui-primitives.js';
@@ -26,7 +25,7 @@ import {
   type ModelDraft,
   type ProxyProviderId,
 } from '../core/types.js';
-import { ModelRowCompact } from './ModelRowCompact.js';
+import { ModelEditor, ModelRowCompact } from './ModelRowCompact.js';
 import { ProxyHubPanel } from './ProxyHubPanel.js';
 import { ProxyLogo } from './proxy-logos.js';
 import { loadModelCatalog } from './model-catalog.js';
@@ -121,6 +120,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const [providerSection, setProviderSection] = useState<'models' | 'connection'>('models');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [draftModels, setDraftModels] = useState<ModelDraft[]>([]);
+  const [editingModelId, setEditingModelId] = useState<string>();
   const [draftBaseURL, setDraftBaseURL] = useState('');
   const [draftDisplayName, setDraftDisplayName] = useState('');
   const [draftApi, setDraftApi] = useState<string>('openai-completions');
@@ -146,7 +146,6 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   const [deleting, setDeleting] = useState(false);
 
   // Custom provider form state
-  const [protocolMenuOpen, setProtocolMenuOpen] = useState(false);
   const [customRouteId, setCustomRouteId] = useState('');
   const [customDisplayName, setCustomDisplayName] = useState('');
   const [customProtocol, setCustomProtocol] = useState<DshWireProtocol>('openai-completions');
@@ -458,6 +457,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
     return () => window.cancelAnimationFrame(frame);
   }, [configuredRows]);
   const openProviderEditor = (row: DirectoryRow, query = '') => {
+    setEditingModelId(undefined);
     if (expandedProvider === row.provider) {
       setExpandedProvider(undefined);
       return;
@@ -721,6 +721,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
   };
 
   const activeExpandedRow = configuredRows.find((r) => r.provider === expandedProvider);
+  const editingModel = editingModelId === undefined ? undefined : draftModels.find((model) => model.id === editingModelId);
   const readOnlyModels = activeExpandedRow?.provider === 'deepseek-account' || !activeExpandedRow?.settingsNs
     ? activeExpandedRow?.catalogModels
     : undefined;
@@ -1069,7 +1070,7 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                       </div>
 
                       {/* Bounded Scrollable Compact Model List */}
-                      <div className="dmh-models-scroll">
+                      <div className="dmh-models-scroll dmh-model-table">
                         {filteredModels.length === 0 ? (
                           <div className="dmh-muted dmh-model-empty">
                             {draftModels.length === 0 ? t('models.emptyHint') : t('models.noMatches')}
@@ -1080,14 +1081,9 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                               <ModelRowCompact
                                 key={model.id}
                                 model={model}
-                                protocol={draftApi}
                                 disabled={!writable}
                                 t={t}
-                                onChange={(updated) => {
-                                  setDraftModels((prev) =>
-                                    prev.map((item) => (item.id === model.id ? updated : item)),
-                                  );
-                                }}
+                                onEdit={() => setEditingModelId(model.id)}
                                 onRemove={() => {
                                   setDraftModels((prev) => prev.filter((item) => item.id !== model.id));
                                 }}
@@ -1216,31 +1212,10 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
                 </label>
                 <label className="dmh-field">
                   <span className="dmh-label">{t('form.protocol')}</span>
-                  <Menu
-                    open={protocolMenuOpen}
-                    anchor={
-                      <Button
-                        variant="outline"
-                        className="dmh-protocol-trigger"
-                        disabled={!writable}
-                        aria-haspopup="menu"
-                        aria-expanded={protocolMenuOpen}
-                        onClick={() => setProtocolMenuOpen((open) => !open)}
-                      >
-                        <span>{SUPPORTED_PROTOCOLS.find((p) => p.id === customProtocol)?.label}</span>
-                        <IconChevronDownOutlineRegular size={14} />
-                      </Button>
-                    }
-                    items={SUPPORTED_PROTOCOLS.map((p) => ({ id: p.id, label: p.label }))}
-                    selectedId={customProtocol}
-                    selection="check"
-                    onSelect={(id) => {
-                      setCustomProtocol(id as DshWireProtocol);
-                      setProtocolMenuOpen(false);
-                    }}
-                    onClose={() => setProtocolMenuOpen(false)}
-                    minWidthFromAnchor
-                  />
+                  <select className="dmh-select" value={customProtocol} disabled={!writable}
+                    onChange={(event) => setCustomProtocol(event.target.value as DshWireProtocol)}>
+                    {SUPPORTED_PROTOCOLS.map((protocol) => <option key={protocol.id} value={protocol.id}>{protocol.label}</option>)}
+                  </select>
                 </label>
                 <label className="dmh-field">
                   <span className="dmh-label">{t('form.baseURL')}</span>
@@ -1280,6 +1255,22 @@ export function ModelsHubSection({ ctx, t: translate, renderSlot }: ModelsHubSec
       {renderSlot ? renderSlot('settings.models.footer', {}) : null}
 
       {/* Online Model Discovery Picker Modal */}
+      {tab === 'configured' && activeExpandedRow && editingModel ? (
+        <ModelEditor
+          key={`${activeExpandedRow.provider}/${editingModel.id}`}
+          model={editingModel}
+          providerName={activeExpandedRow.displayName}
+          protocol={draftApi}
+          disabled={!writable}
+          otherIds={draftModels.map((model) => model.id)}
+          t={t}
+          onClose={() => setEditingModelId(undefined)}
+          onApply={(updated) => {
+            setDraftModels((current) => current.map((model) => model.id === editingModel.id ? updated : model));
+            setEditingModelId(undefined);
+          }}
+        />
+      ) : null}
       <Modal
         open={discoverOpen}
         onClose={() => setDiscoverOpen(false)}

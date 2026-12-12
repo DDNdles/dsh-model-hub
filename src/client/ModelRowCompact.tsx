@@ -1,10 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Button,
-  IconSettingsOutlineRegular,
-  IconTrashOutlineRegular,
-  Input,
-} from './ui-primitives.js';
+import { Button, IconSettingsOutlineRegular, IconTrashOutlineRegular, Input, Modal, Switch } from './ui-primitives.js';
 import {
   allowedLevelsForProtocol,
   applyAutoConfigToModel,
@@ -13,294 +8,208 @@ import {
   normalizeReasoningEffortsForProtocol,
   parseTokenCapacity,
   THINKING_PRESETS,
-  type ThinkingPresetId,
 } from '../core/auto-config.js';
-import type { DshWireProtocol, ModelDraft, ReasoningEffortsMap, ThinkingLevel } from '../core/types.js';
+import type { ModelDraft, ReasoningEffortsMap, ThinkingLevel } from '../core/types.js';
 
-export interface ModelRowCompactProps {
-  readonly model: ModelDraft;
-  readonly protocol?: DshWireProtocol | string;
-  readonly disabled?: boolean;
-  readonly t: (key: string) => string;
-  readonly onChange: (next: ModelDraft) => void;
-  readonly onRemove: () => void;
+interface ModelRowProps {
+  model: ModelDraft;
+  disabled?: boolean;
+  t: (key: string) => string;
+  onEdit: () => void;
+  onRemove: () => void;
 }
 
-export function ModelRowCompact({
-  model,
-  protocol,
-  disabled = false,
-  t,
-  onChange,
-  onRemove,
-}: ModelRowCompactProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [showWire, setShowWire] = useState(false);
-
-  const isGemini = protocol === 'google-generative-ai';
-  const allowedLevels = allowedLevelsForProtocol(protocol);
-  const hasVision = Array.isArray(model.input) && model.input.includes('image');
-  const efforts = model.reasoningEfforts;
-  const activeLevels = efforts ? (Object.keys(efforts) as ThinkingLevel[]) : [];
-  const activePreset = detectThinkingPreset(efforts);
-
-  const toggleVision = () => {
-    if (disabled) return;
-    onChange({
-      ...model,
-      input: hasVision ? ['text'] : ['text', 'image'],
-    });
-  };
-
-  const applyPreset = (presetId: ThinkingPresetId) => {
-    if (disabled) return;
-    const preset = THINKING_PRESETS.find((p) => p.id === presetId);
-    const next = { ...model };
-    if (!preset?.efforts) {
-      delete next.reasoningEfforts;
-    } else {
-      const normalized = normalizeReasoningEffortsForProtocol(preset.efforts, protocol);
-      if (normalized) next.reasoningEfforts = normalized;
-      else delete next.reasoningEfforts;
-    }
-    onChange(next);
-  };
-
-  const toggleLevel = (level: ThinkingLevel) => {
-    if (disabled) return;
-    const current: ReasoningEffortsMap = { ...(efforts ?? {}) };
-    if (Object.prototype.hasOwnProperty.call(current, level)) {
-      delete current[level];
-    } else {
-      current[level] = level === 'off' ? (isGemini ? 'minimal' : null) : level;
-    }
-    const normalized = normalizeReasoningEffortsForProtocol(current, protocol);
-    const next = { ...model };
-    if (normalized) next.reasoningEfforts = normalized;
-    else delete next.reasoningEfforts;
-    onChange(next);
-  };
-
-  const handleAutoFill = () => {
-    if (disabled) return;
-    const res = applyAutoConfigToModel(model, protocol, undefined, true);
-    onChange(res.model);
-  };
-
-  const capLabel = [
-    formatTokenCapacity(model.contextWindow),
-    model.maxTokens ? `out ${formatTokenCapacity(model.maxTokens)}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const thinkingSummary =
-    activeLevels.length > 0 ? activeLevels.filter((l) => l !== 'off').join('·') || 'off' : t('models.noThinking');
-
+export function ModelRowCompact({ model, disabled, t, onEdit, onRemove }: ModelRowProps) {
+  const levels = Object.keys(model.reasoningEfforts ?? {}).filter((level) => level !== 'off');
   return (
     <div className="dmh-model-row">
       <div className="dmh-model-row-main">
-        <div
-          className="dmh-model-id-col"
-          style={{ cursor: 'pointer' }}
-          onClick={() => setExpanded((v) => !v)}
-          title={model.id}
-        >
+        <button className="dmh-model-id-col dmh-model-open" type="button" title={model.id} onClick={onEdit}>
           <span className="dmh-model-name">{model.name || model.id}</span>
-          <span className="dmh-model-id">
-            {model.id}
-            {capLabel ? ` · ${capLabel}` : ''}
-          </span>
-        </div>
-
+          {model.name && model.name !== model.id ? <span className="dmh-model-id">{model.id}</span> : null}
+        </button>
         <div className="dmh-model-chips">
-          {/* One-click Vision toggle */}
-          <button
-            type="button"
-            className={`dmh-chip ${hasVision ? 'dmh-chip--vision' : ''}`}
-            disabled={disabled}
-            onClick={toggleVision}
-            title={t('models.toggleVisionHint')}
-          >
-            {hasVision ? t('models.visionOn') : t('models.visionOff')}
-          </button>
-
-          {/* One-click expand Thinking / Detail drawer */}
-          <button
-            type="button"
-            className={`dmh-chip ${activeLevels.length > 0 ? 'dmh-chip--on' : ''}`}
-            disabled={disabled}
-            onClick={() => setExpanded((v) => !v)}
-            title={t('models.toggleThinkingHint')}
-          >
-            {thinkingSummary}
-          </button>
-
-          {/* One-click Smart Auto-Fill for this model */}
-          <button
-            type="button"
-            className="dmh-chip"
-            disabled={disabled}
-            onClick={handleAutoFill}
-            aria-label={t('models.autoOne')}
-            title={t('models.autoOneHint')}
-          >
-            <IconSettingsOutlineRegular size={14} />
-          </button>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            aria-label={t('actions.remove')}
-            title={t('actions.remove')}
-            onClick={onRemove}
-          >
-            <IconTrashOutlineRegular size={14} />
-          </Button>
+          {model.contextWindow ? <span className="dmh-badge">{formatTokenCapacity(model.contextWindow)}</span> : null}
+          {model.input?.includes('image') ? <span className="dmh-badge">{t('models.visionOn')}</span> : null}
+          {levels.length ? <span className="dmh-badge dmh-model-levels">{levels.join(' · ')}</span> : null}
         </div>
-      </div>
-
-      {expanded ? (
-        <div className="dmh-model-drawer">
-          <div className="dmh-form-grid">
-            <label className="dmh-field">
-              <span className="dmh-label">{t('models.modelId')}</span>
-              <Input
-                value={model.id}
-                disabled={disabled}
-                onChange={(e) => onChange({ ...model, id: e.target.value })}
-              />
-            </label>
-            <label className="dmh-field">
-              <span className="dmh-label">{t('models.displayName')}</span>
-              <Input
-                value={model.name ?? ''}
-                placeholder={model.id}
-                disabled={disabled}
-                onChange={(e) => {
-                  const next = { ...model };
-                  if (e.target.value) next.name = e.target.value;
-                  else delete next.name;
-                  onChange(next);
-                }}
-              />
-            </label>
-            <label className="dmh-field">
-              <span className="dmh-label">{t('models.contextWindow')}</span>
-              <Input
-                defaultValue={formatTokenCapacity(model.contextWindow)}
-                placeholder="1M / 256K"
-                disabled={disabled}
-                onBlur={(e) => {
-                  const parsed = parseTokenCapacity(e.target.value);
-                  const next = { ...model };
-                  if (parsed !== undefined) next.contextWindow = parsed;
-                  else delete next.contextWindow;
-                  onChange(next);
-                }}
-              />
-            </label>
-            <label className="dmh-field">
-              <span className="dmh-label">{t('models.maxTokens')}</span>
-              <Input
-                defaultValue={formatTokenCapacity(model.maxTokens)}
-                placeholder="128K / 64K"
-                disabled={disabled}
-                onBlur={(e) => {
-                  const parsed = parseTokenCapacity(e.target.value);
-                  const next = { ...model };
-                  if (parsed !== undefined) next.maxTokens = parsed;
-                  else delete next.maxTokens;
-                  onChange(next);
-                }}
-              />
-            </label>
-          </div>
-
-          <div className="dmh-field">
-            <div className="dmh-row-between">
-              <span className="dmh-label">{t('models.thinkingPresets')}</span>
-              <button
-                type="button"
-                className="dmh-chip"
-                disabled={disabled}
-                onClick={handleAutoFill}
-              >
-                <IconSettingsOutlineRegular size={14} />
-                {t('models.autoOne')}
-              </button>
-            </div>
-            <div className="dmh-preset-bar">
-              {THINKING_PRESETS.filter((p) => (isGemini ? p.id === 'off' || p.id === 'gemini' : p.id !== 'gemini')).map(
-                (preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    disabled={disabled}
-                    className={`dmh-chip ${activePreset === preset.id ? 'dmh-chip--on' : ''}`}
-                    onClick={() => applyPreset(preset.id)}
-                  >
-                    {preset.labelZh}
-                  </button>
-                ),
-              )}
-            </div>
-          </div>
-
-          <div className="dmh-field">
-            <div className="dmh-row-between">
-              <span className="dmh-label">{t('models.thinkingLevels')}</span>
-              {!isGemini && activeLevels.length > 0 ? (
-                <button
-                  type="button"
-                  className="dmh-chip"
-                  onClick={() => setShowWire((v) => !v)}
-                >
-                  {showWire ? t('models.hideWire') : t('models.editWire')}
-                </button>
-              ) : null}
-            </div>
-            <div className="dmh-level-grid">
-              {allowedLevels.map((lvl) => {
-                const isOn = Boolean(efforts && Object.prototype.hasOwnProperty.call(efforts, lvl));
-                return (
-                  <button
-                    key={lvl}
-                    type="button"
-                    disabled={disabled}
-                    className={`dmh-chip ${isOn ? 'dmh-chip--on' : ''}`}
-                    onClick={() => toggleLevel(lvl)}
-                  >
-                    {lvl}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {showWire && !isGemini && efforts && activeLevels.length > 0 ? (
-            <div className="dmh-form-grid">
-              {activeLevels.map((lvl) => (
-                <label key={lvl} className="dmh-field">
-                  <span className="dmh-label">{`${lvl} → wire`}</span>
-                  <Input
-                    value={typeof efforts[lvl] === 'string' ? (efforts[lvl] as string) : ''}
-                    placeholder={lvl === 'off' ? 'none / (empty)' : lvl}
-                    disabled={disabled}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const updated: ReasoningEffortsMap = { ...efforts };
-                      updated[lvl] = lvl === 'off' ? (val || null) : val || lvl;
-                      onChange({ ...model, reasoningEfforts: updated });
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
+        <div className="dmh-card-actions">
+          <Button variant="outline" size="sm" onClick={onEdit} aria-haspopup="dialog">
+            <IconSettingsOutlineRegular size={14} />
+            <span>{t(disabled ? 'models.view' : 'models.edit')}</span>
+          </Button>
+          {!disabled ? (
+            <Button variant="ghost" size="sm" className="dmh-icon-button" aria-label={t('actions.remove')} onClick={onRemove}>
+              <IconTrashOutlineRegular size={15} />
+            </Button>
           ) : null}
         </div>
-      ) : null}
+      </div>
     </div>
+  );
+}
+
+interface ModelEditorProps {
+  model: ModelDraft;
+  providerName: string;
+  protocol: string;
+  disabled: boolean;
+  otherIds: readonly string[];
+  t: ModelRowProps['t'];
+  onClose: () => void;
+  onApply: (model: ModelDraft) => void;
+}
+
+function capacityText(value?: number): string {
+  return value === undefined ? '' : String(value);
+}
+
+export function ModelEditor({ model, providerName, protocol, disabled, otherIds, t, onClose, onApply }: ModelEditorProps) {
+  const [draft, setDraft] = useState<ModelDraft>(model);
+  const [contextText, setContextText] = useState(capacityText(model.contextWindow));
+  const [outputText, setOutputText] = useState(capacityText(model.maxTokens));
+  const [showWire, setShowWire] = useState(false);
+  const isGemini = protocol === 'google-generative-ai';
+  const efforts = draft.reasoningEfforts;
+  const activeLevels = Object.keys(efforts ?? {}) as ThinkingLevel[];
+  const activePreset = detectThinkingPreset(efforts);
+  const contextWindow = parseTokenCapacity(contextText);
+  const maxTokens = parseTokenCapacity(outputText);
+  const id = draft.id.trim();
+  const duplicate = id !== model.id && otherIds.includes(id);
+  const invalidCapacity = Boolean((contextText.trim() && !contextWindow) || (outputText.trim() && !maxTokens));
+  const canApply = !disabled && Boolean(id) && !duplicate && !invalidCapacity;
+
+  const updateEfforts = (next?: ReasoningEffortsMap) => {
+    setDraft((current) => ({ ...current, reasoningEfforts: normalizeReasoningEffortsForProtocol(next, protocol) }));
+  };
+
+  const toggleLevel = (level: ThinkingLevel) => {
+    const next = { ...efforts };
+    if (Object.hasOwn(next, level)) delete next[level];
+    else next[level] = level === 'off' ? null : level;
+    updateEfforts(next);
+  };
+
+  const handleAutoFill = () => {
+    const result = applyAutoConfigToModel({ ...draft, id, contextWindow, maxTokens }, protocol, undefined, true);
+    setDraft(result.model);
+    setContextText(capacityText(result.model.contextWindow));
+    setOutputText(capacityText(result.model.maxTokens));
+  };
+
+  const apply = () => {
+    const reasoningEfforts = normalizeReasoningEffortsForProtocol(draft.reasoningEfforts, protocol);
+    const next = { ...draft, id, contextWindow, maxTokens, reasoningEfforts, name: draft.name?.trim() || undefined };
+    for (const field of ['contextWindow', 'maxTokens', 'name', 'reasoningEfforts'] as const) {
+      if (next[field] === undefined) delete next[field];
+    }
+    onApply(next);
+  };
+
+  return (
+    <Modal
+      open
+      placement="side"
+      title={model.name || model.id}
+      description={<><span>{providerName}</span><span aria-hidden="true"> / </span>{t('models.editTitle')}</>}
+      closeLabel={t('actions.close')}
+      onClose={onClose}
+      footer={
+        <div className="dmh-editor-actions">
+          <Button variant="ghost" onClick={onClose}>{t(disabled ? 'actions.close' : 'actions.cancel')}</Button>
+          {!disabled ? <Button variant="primary" disabled={!canApply} onClick={apply}>{t('models.apply')}</Button> : null}
+        </div>
+      }
+    >
+      <section className="dmh-editor-section">
+        <div className="dmh-editor-section-header">
+          <h3>{t('models.identity')}</h3>
+          {!disabled ? (
+            <Button variant="outline" size="sm" disabled={!id} onClick={handleAutoFill}>
+              <IconSettingsOutlineRegular size={14} />
+              {t('models.autoOne')}
+            </Button>
+          ) : null}
+        </div>
+        <div className="dmh-form-grid">
+          <label className="dmh-field">
+            <span className="dmh-label">{t('models.modelId')}</span>
+            <Input value={draft.id} disabled={disabled} aria-invalid={!id || duplicate}
+              onChange={(event) => setDraft({ ...draft, id: event.target.value })} />
+          </label>
+          <label className="dmh-field">
+            <span className="dmh-label">{t('models.displayName')}</span>
+            <Input value={draft.name ?? ''} placeholder={draft.id} disabled={disabled}
+              onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          </label>
+        </div>
+        {duplicate ? <p className="dmh-row-error" role="status">{t('models.duplicateId')}</p> : null}
+      </section>
+      <section className="dmh-editor-section">
+        <div className="dmh-editor-section-header"><h3>{t('models.capabilities')}</h3></div>
+        <div className="dmh-form-grid">
+          <label className="dmh-field">
+            <span className="dmh-label">{t('models.contextWindow')}</span>
+            <Input value={contextText} placeholder="1M / 256K" disabled={disabled}
+              aria-invalid={Boolean(contextText.trim() && !contextWindow)} onChange={(event) => setContextText(event.target.value)} />
+          </label>
+          <label className="dmh-field">
+            <span className="dmh-label">{t('models.maxTokens')}</span>
+            <Input value={outputText} placeholder="128K / 64K" disabled={disabled}
+              aria-invalid={Boolean(outputText.trim() && !maxTokens)} onChange={(event) => setOutputText(event.target.value)} />
+          </label>
+        </div>
+        <Switch label={t('models.imageInput')} checked={Boolean(draft.input?.includes('image'))} disabled={disabled}
+          onChange={(checked) => setDraft({ ...draft, input: checked ? ['text', 'image'] : ['text'] })} />
+      </section>
+      <section className="dmh-editor-section">
+        <div className="dmh-editor-section-header"><h3>{t('models.thinking')}</h3></div>
+        <div className="dmh-field">
+          <span className="dmh-label">{t('models.thinkingPresets')}</span>
+          <div className="dmh-preset-bar">
+            {THINKING_PRESETS.filter((preset) => isGemini ? preset.id === 'off' || preset.id === 'gemini' : preset.id !== 'gemini').map((preset) => (
+              <Button key={preset.id} size="sm" disabled={disabled} aria-pressed={activePreset === preset.id}
+                onClick={() => updateEfforts(preset.efforts)}>
+                {preset.id === 'off' || preset.id === 'standard' || preset.id === 'extended' || preset.id === 'full'
+                  ? t(`models.presets.${preset.id}`)
+                  : preset.labelEn}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <div className="dmh-field">
+          <div className="dmh-row-between">
+            <span className="dmh-label">{t('models.thinkingLevels')}</span>
+            {!isGemini && activeLevels.length ? (
+              <Button variant="ghost" size="sm" aria-expanded={showWire} onClick={() => setShowWire(!showWire)}>
+                {t(showWire ? 'models.hideWire' : 'models.editWire')}
+              </Button>
+            ) : null}
+          </div>
+          <div className="dmh-level-grid">
+            {allowedLevelsForProtocol(protocol).map((level) => (
+              <Button key={level} size="sm" disabled={disabled} aria-pressed={activeLevels.includes(level)} onClick={() => toggleLevel(level)}>
+                {level}
+              </Button>
+            ))}
+          </div>
+        </div>
+        {showWire && !isGemini && efforts ? (
+          <div className="dmh-form-grid">
+            {activeLevels.map((level) => (
+              <label key={level} className="dmh-field">
+                <span className="dmh-label">{level} → wire</span>
+                <Input value={efforts[level] ?? ''} placeholder={level} disabled={disabled}
+                  onChange={(event) => setDraft({
+                    ...draft,
+                    reasoningEfforts: { ...efforts, [level]: event.target.value },
+                  })} />
+              </label>
+            ))}
+          </div>
+        ) : null}
+      </section>
+    </Modal>
   );
 }

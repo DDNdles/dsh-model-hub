@@ -87,7 +87,7 @@ const client = await build({
   loader: {
     '.svg': 'text',
   },
-  external: ['react', 'react/*', '@deepseek-ai/dsh-client-ui-primitives'],
+  external: ['react', 'react/*'],
   jsx: 'automatic',
   sourcemap: false,
 });

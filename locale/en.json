@@ -41,6 +41,21 @@
     "selectedProvider": "Selected Provider"
   },
   "models": {
+    "edit": "Configure",
+    "view": "View",
+    "editTitle": "Model configuration",
+    "apply": "Apply to draft",
+    "identity": "Basic information",
+    "capabilities": "Model capabilities",
+    "imageInput": "Image input",
+    "thinking": "Thinking settings",
+    "duplicateId": "This provider already has a model with this ID.",
+    "presets": {
+      "off": "Off",
+      "standard": "Standard",
+      "extended": "Extended",
+      "full": "Full"
+    },
     "catalogSearch": "Search providers and their models…",
     "section": "Models",
     "connection": "Connection settings",

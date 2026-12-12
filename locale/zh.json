@@ -41,6 +41,21 @@
     "selectedProvider": "当前选择供应商"
   },
   "models": {
+    "edit": "配置",
+    "view": "查看",
+    "editTitle": "模型配置",
+    "apply": "应用到草稿",
+    "identity": "基本信息",
+    "capabilities": "模型能力",
+    "imageInput": "图片输入",
+    "thinking": "思考设置",
+    "duplicateId": "此供应商已存在相同的模型 ID。",
+    "presets": {
+      "off": "关闭",
+      "standard": "标准",
+      "extended": "扩展",
+      "full": "旗舰"
+    },
     "catalogSearch": "搜索供应商、模型名称或 ID…",
     "section": "模型",
     "connection": "连接设置",
