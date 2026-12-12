@@ -95,7 +95,7 @@ const clientModule = client.outputFiles[0].text;
 assertion(!clientModule.includes('sourceMappingURL'), 'The DSH client bundle contains a sourceMappingURL');
 await fs.writeFile(
   'dist/client.js',
-  `window.__ModuleLoader__.load({id:"dsh-model-hub",factory:(require)=>{const module={exports:{}};const exports=module.exports;\n${clientModule}\nreturn module.exports;}});\n`,
+  `window.__ModuleLoader__.load({id:"@ddnoodles/dsh-model-hub",factory:(require)=>{const module={exports:{}};const exports=module.exports;\n${clientModule}\nreturn module.exports;}});\n`,
 );
 
 const hostModule = await fs.readFile('dist/host/index.js', 'utf8');

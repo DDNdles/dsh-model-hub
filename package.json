@@ -1,7 +1,9 @@
 {
-  "name": "dsh-model-hub",
-  "version": "0.1.16",
-  "private": true,
+  "name": "@ddnoodles/dsh-model-hub",
+  "version": "0.1.17",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Redesigned Models settings hub with smart thinking/multimodal auto-config and 11 Magpie reverse-proxy adapters for DeepSeek Harness",
   "icon": "./icon.svg",
   "type": "module",

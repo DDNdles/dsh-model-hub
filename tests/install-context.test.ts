@@ -27,14 +27,14 @@ describe('dsh-model-hub install-context verification', () => {
     const patchText = fs.readFileSync(path.join(packageRoot, 'cordis.patch.yml'), 'utf8');
     expect(patchText).toContain('id: ui-settings-models');
     expect(patchText).toContain('disabled: true');
-    expect(patchText).toContain('name: dsh-model-hub');
+    expect(patchText).toContain("name: '@ddnoodles/dsh-model-hub'");
 
     for (const relative of ['package.json', 'locale/en.json', 'locale/zh.json', 'docs/DETAIL.zh.md']) {
       expect(fs.existsSync(path.join(packageRoot, relative)), relative).toBe(true);
     }
 
     const clientBundle = fs.readFileSync(path.join(packageRoot, 'dist', 'client.js'), 'utf8');
-    expect(clientBundle).toContain('window.__ModuleLoader__.load({id:"dsh-model-hub"');
+    expect(clientBundle).toContain('window.__ModuleLoader__.load({id:"@ddnoodles/dsh-model-hub"');
     expect(clientBundle).not.toContain('sourceMappingURL');
 
     const hostEntry = path.join(packageRoot, 'dist', 'host', 'index.js');

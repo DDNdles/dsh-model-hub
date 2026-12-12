@@ -2,4 +2,4 @@
   disabled: true
 - insert:
     - id: dsh-model-hub
-      name: dsh-model-hub
+      name: '@ddnoodles/dsh-model-hub'
